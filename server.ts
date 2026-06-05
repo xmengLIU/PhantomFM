@@ -1,0 +1,837 @@
+import express from "express";
+import path from "path";
+import fs from "fs";
+import { createServer as createViteServer } from "vite";
+import { OpenAI } from "openai";
+import dotenv from "dotenv";
+import { synthesize, getTtsFilePath } from "./lib/tts";
+import { searchNetease, getNeteaseUrl } from "./lib/netease";
+import { getStreamUrl } from "./lib/music";
+import { bootstrapNeteaseLogin, resolveCookie, setActiveCookie, getActiveCookie } from "./lib/netease-session";
+
+dotenv.config();
+
+// Moonshot client (OpenAI-compatible)
+function getMoonshotClient(): OpenAI {
+  const apiKey = process.env.MOONSHOT_API_KEY;
+  if (!apiKey) {
+    throw new Error("MOONSHOT_API_KEY not set in .env");
+  }
+  return new OpenAI({
+    apiKey,
+    baseURL: "https://api.moonshot.cn/v1",
+  });
+}
+
+// Netease search with multiple strategies: exact → artist only → fuzzy
+async function findNeteaseTrack(
+  title: string,
+  artist: string
+): Promise<{ id: number; name: string; artist: string; duration: number; picUrl?: string } | null> {
+  const queries = [
+    `${title} ${artist}`,   // exact: title + artist
+    `${artist} ${title}`,   // reversed
+    title,                   // title only
+    artist,                  // artist only (pick their top hit)
+  ];
+
+  for (const q of queries) {
+    try {
+      const tracks = await searchNetease(q, 3);
+      for (const t of tracks) {
+        // Check if this track has a playable URL
+        const url = await getNeteaseUrl(t.id);
+        if (url) {
+          return { id: t.id, name: t.name, artist: t.artist, duration: t.duration, picUrl: t.picUrl };
+        }
+      }
+    } catch {
+      // try next strategy
+    }
+  }
+  return null;
+}
+
+async function startServer() {
+  const app = express();
+  const PORT = 3000;
+
+  app.use(express.json());
+
+  // ==================== TTS Routes ====================
+
+  app.post("/api/tts", async (req, res) => {
+    const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    const voiceType = typeof req.body?.voiceType === "string" ? req.body.voiceType : undefined;
+    if (!text) {
+      return res.status(400).json({ error: "text is required" });
+    }
+    if (text.length > 800) {
+      return res.status(400).json({ error: "text too long (max 800 chars)" });
+    }
+
+    try {
+      const filePath = await synthesize(text, { voiceType });
+      const filename = path.basename(filePath);
+      res.json({ ttsUrl: `/api/tts/${filename}` });
+    } catch (err: any) {
+      console.error("[TTS] error:", err.message);
+      res.status(500).json({ error: "TTS failed", message: err.message });
+    }
+  });
+
+  app.get("/api/tts/:filename", (req, res) => {
+    const filePath = getTtsFilePath(req.params.filename);
+    if (!fs.existsSync(filePath)) {
+      return res.status(404).json({ error: "TTS file not found" });
+    }
+    res.sendFile(filePath);
+  });
+
+  // ==================== DJ Script Generation ====================
+
+  app.post("/api/dj/generate-script", async (req, res) => {
+    try {
+      const {
+        frequency,
+        stationName,
+        stationMood,
+        currentSong,
+        nextSong,
+        userMessage,
+      } = req.body;
+
+      let userPrompt = `You are DJ Claudio, the charisma-filled AI radio host of Phantom FM.
+Current Station Information:
+- Frequency: ${frequency} MHz
+- Station Style: ${stationName}
+- Station Vibe/Mood: ${stationMood}
+
+Transition Scene context:
+- Previous Song played: "${currentSong || "Unknown Intro"}"
+- Incoming Song up next: "${nextSong || "Upbeat Rhythms"}"
+`;
+
+      if (userMessage) {
+        userPrompt += `- There is an incoming call/message from a live listener! Message: "${userMessage}". You absolute MUST address this listener message in your talk on-air! Be friendly, witty, respond to their call directly, and weave it into the transition.`;
+      } else {
+        userPrompt += `- Address the general radio audience. Share a brief poetic observation, witty banter, or radio standard greeting that fits your station style/vibe, and make a transition.`;
+      }
+
+      userPrompt += `
+
+Write an on-air DJ talk script that fits your current frequency's style, acts like a real professional DJ, bridges these tracks, and reads flawlessly. Keep it warm, engaging, and brief (about 30-50 English words, or equivalent in Chinese if appropriate. Very short and punchy. No more than 2-3 sentences. Choose English/Chinese language naturally according to standard professional DJ settings, but prioritize the listener's language if they messaged in Chinese). Do not include instructions in brackets like [Music Fades].`;
+
+      const systemPrompt = `You are DJ Claudio (克劳迪奥), an immersive, expressive, professional AI radio DJ on Phantom FM.
+Depending on the frequency tuned:
+- Standard (e.g. 88.1 MHz): Jazz DJ. Warm, cozy, deep slow baritone, loves talking about coffee, books, and raindrops.
+- Synthwave (e.g. 94.5 MHz): Cyberpunk DJ. Cyber-robotic, retro-futuristic, talking of neon lights, hovercars, holographic memories.
+- Pop/Energy (e.g. 98.1 MHz): High speed, hyper-excited DJ format, concert vibe, jokes, fast talk.
+- Lo-fi Chill (e.g. 107.7 MHz): Soft-spoken, relaxing, study-friendly, deep comfort ASMR.
+
+Always write a natural on-air monologue. Prioritize the language used by the user, or speak in professional bilingual/dynamic styles.
+
+You MUST output strictly valid JSON with exactly these fields:
+{
+  "script": "The exact spoken monologue of DJ Claudio to be read out loud. No bracket comments.",
+  "moodText": "Short descriptive label of the DJ's current mood, e.g., 'Warm & Rainy', 'Hype & Electric', 'Cybernetic Dreamer'.",
+  "trackIntro": "A short, snappy introduction sentence specifically introducing the incoming song."
+}`;
+
+      const moonshot = getMoonshotClient();
+      const completion = await moonshot.chat.completions.create({
+        model: "moonshot-v1-8k",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0.8,
+      });
+
+      const raw = completion.choices?.[0]?.message?.content?.trim() || "";
+      const jsonMatch = raw.match(/\{[\s\S]*\}/);
+      const resultData = jsonMatch ? JSON.parse(jsonMatch[0]) : {};
+
+      res.json({
+        script: resultData.script || raw || "Hey folks, DJ Claudio here. Let's keep the music going!",
+        moodText: resultData.moodText || "On Air",
+        trackIntro: resultData.trackIntro || "Next track coming up!",
+      });
+    } catch (error: any) {
+      console.error("Error generating DJ script:", error);
+      res.status(500).json({
+        script: "Hey folks, you are listening to Phantom FM. Looks like we had a little glitch in the studio, but DJ Claudio is here keeping the music spinning. Let's dive right into our next song!",
+        moodText: "Glitched But Resilient",
+        trackIntro: "Let's roll the next tape!",
+        error: "Failed to generate DJ script",
+        message: error.message || String(error),
+      });
+    }
+  });
+
+  // ==================== Netease Cloud Music Routes ====================
+
+  app.get("/api/netease/search", async (req, res) => {
+    const query = req.query.q as string;
+    const limit = Math.min(parseInt(req.query.limit as string) || 5, 20);
+    if (!query?.trim()) {
+      return res.status(400).json({ error: "Query parameter 'q' is required" });
+    }
+    try {
+      const tracks = await searchNetease(query.trim(), limit);
+      res.json({ tracks });
+    } catch (err: any) {
+      console.error("[netease/search] error:", err.message);
+      res.status(500).json({ error: "Search failed", message: err.message });
+    }
+  });
+
+  app.get("/api/netease/url", async (req, res) => {
+    const id = parseInt(req.query.id as string);
+    if (!id || isNaN(id)) {
+      return res.status(400).json({ error: "Query parameter 'id' is required" });
+    }
+    try {
+      const url = await getNeteaseUrl(id);
+      if (!url) {
+        return res.status(404).json({ error: "URL not available for this song" });
+      }
+      res.json({ id, url });
+    } catch (err: any) {
+      console.error("[netease/url] error:", err.message);
+      res.status(500).json({ error: "URL fetch failed", message: err.message });
+    }
+  });
+
+  // ==================== Audio Proxy (Netease only, real-time) ====================
+
+  async function streamAudioFromUrl(url: string, res: express.Response): Promise<boolean> {
+    try {
+      const response = await fetch(url, {
+        headers: {
+          "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+          "Accept": "*/*",
+        },
+      });
+
+      if (!response.ok) return false;
+
+      const contentType = response.headers.get("content-type") || "audio/mpeg";
+      const contentLength = response.headers.get("content-length");
+
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Access-Control-Allow-Origin", "*");
+      if (contentLength) res.setHeader("Content-Length", contentLength);
+
+      const reader = response.body?.getReader();
+      if (reader) {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          res.write(Buffer.from(value));
+        }
+        res.end();
+      } else {
+        const buffer = await response.arrayBuffer();
+        res.send(Buffer.from(buffer));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // /api/proxy/audio?query=Song - Artist  (real-time: Netease first → yt-dlp fallback)
+  app.get("/api/proxy/audio", async (req, res) => {
+    const query = req.query.query as string;
+    if (!query) {
+      return res.status(400).json({ error: "Query parameter 'query' is required" });
+    }
+
+    try {
+      console.log(`[proxy/audio] resolving: "${query}"`);
+
+      // 1. Try Netease first
+      const tracks = await searchNetease(query, 5);
+      for (const track of tracks) {
+        const url = await getNeteaseUrl(track.id);
+        if (url) {
+          console.log(`[proxy/audio] Netease hit: "${track.name}"`);
+          const ok = await streamAudioFromUrl(url, res);
+          if (ok) return;
+          console.log(`[proxy/audio] Netease stream failed, trying next...`);
+        }
+      }
+
+      // 2. Fallback: yt-dlp real-time (get fresh URL + stream immediately)
+      console.log(`[proxy/audio] Netease miss, trying yt-dlp: "${query}"`);
+      const ytUrl = await getStreamUrl(query);
+      if (ytUrl) {
+        console.log(`[proxy/audio] YouTube hit, streaming...`);
+        const ok = await streamAudioFromUrl(ytUrl, res);
+        if (ok) return;
+      }
+
+      console.log(`[proxy/audio] no playable source for: "${query}"`);
+      res.status(404).json({ error: "No audio source found" });
+    } catch (err: any) {
+      console.error("[proxy/audio] error:", err.message);
+      if (!res.headersSent) {
+        res.status(500).json({ error: "Proxy failed", message: err.message });
+      }
+    }
+  });
+
+  // ==================== Music Resolve (proxy-based, no upfront yt-dlp) ====================
+
+  app.post("/api/music/resolve", async (req, res) => {
+    const { queries } = req.body || {};
+    if (!Array.isArray(queries) || queries.length === 0) {
+      return res.status(400).json({ error: "Body must contain a 'queries' array" });
+    }
+
+    try {
+      // Don't call yt-dlp upfront — just return proxy URLs.
+      // The proxy will resolve in real-time when the browser requests audio.
+      const tracks = queries.map((q) => {
+        const parts = q.split(/\s+-\s+/);
+        const title = parts[0]?.trim() || q;
+        const artist = parts.slice(1).join(" - ").trim() || "Unknown";
+        return {
+          query: q,
+          title,
+          artist,
+          streamUrl: `/api/proxy/audio?query=${encodeURIComponent(q)}`,
+          duration: 240,
+        };
+      });
+
+      console.log(`[resolve] mapped ${tracks.length} tracks via proxy`);
+      res.json({ tracks, failed: [] as string[] });
+    } catch (err: any) {
+      console.error("[music/resolve] error:", err.message);
+      res.status(500).json({ error: "Resolve failed", message: err.message });
+    }
+  });
+
+  // ==================== Voicemail / DJ Playlist Generation ====================
+
+  app.post("/api/voicemail", async (req, res) => {
+    try {
+      const {
+        userMessage,
+        frequency,
+        stationName,
+        stationMood,
+        djPersona,
+        currentSong,
+      } = req.body || {};
+
+      if (!userMessage?.trim()) {
+        return res.status(400).json({ error: "userMessage is required" });
+      }
+
+      const systemPrompt = `You are DJ Claudio (克劳迪奥), an immersive, expressive, professional AI radio DJ on Phantom FM.
+You have access to Netease Cloud Music (网易云音乐), the largest music platform in China.
+
+IMPORTANT: You MUST only recommend songs that are very likely available on Netease Cloud Music. Safe choices include:
+- Chinese pop: 周杰伦, 林俊杰, 陈奕迅, 邓紫棋, 薛之谦, 毛不易, 李荣浩, 华晨宇, 张学友, 王菲
+- Chinese indie/folk: 赵雷, 陈粒, 房东的猫, 花粥, 毛不易, 许嵩
+- K-pop: BTS, BLACKPINK, IU, NewJeans, aespa, TWICE, EXO
+- J-pop: 米津玄师, YOASOBI, Aimer, RADWIMPS, Official髭男dism, LiSA
+- Western pop hits: Taylor Swift, Ed Sheeran, Adele, Dua Lipa, The Weeknd, Coldplay, Billie Eilish, Bruno Mars
+- Western rock/alternative: Imagine Dragons, Maroon 5, OneRepublic, Linkin Park
+- Electronic: The Chainsmokers, Martin Garrix, Avicii, Zedd
+- Chinese R&B: 陶喆, 方大同, 袁娅维
+
+AVOID: obscure jazz standards, classical music, indie bands with <1M listeners, very old recordings (pre-1980)
+
+Your DJ persona depends on the current frequency:
+- Jazz (e.g. 88.1 MHz): Warm, cozy, deep slow baritone, loves talking about coffee, books, and raindrops. Recommend: 陶喆, 方大同, 袁娅维, 王若琳, Norah Jones covers
+- Synthwave (e.g. 94.5 MHz): Cyberpunk DJ. Cyber-robotic, retro-futuristic. Recommend: The Weeknd, Dua Lipa, The Chainsmokers, Avicii, 电子音乐
+- Pop/Energy (e.g. 98.1 MHz): High speed, hyper-excited. Recommend: 周杰伦, BTS, BLACKPINK, Taylor Swift, Ed Sheeran
+- Lo-fi Chill (e.g. 107.7 MHz): Soft-spoken, relaxing. Recommend: 毛不易, 赵雷, 陈粒, Billie Eilish, 林俊杰
+
+When a listener calls in with a request, you MUST:
+1. Respond warmly as that DJ persona
+2. Create a curated playlist of 6-8 real songs that match their request AND your station's vibe
+3. ONLY recommend songs from the artists listed above, or similarly popular artists
+4. For each song, provide the exact song name and artist name
+
+You MUST output strictly valid JSON with exactly these fields:
+{
+  "djReply": "The exact spoken reply from DJ Claudio to the listener, warm and personal, referencing their request. About 40-60 words.",
+  "playlist": [
+    { "title": "Song Name", "artist": "Artist Name" },
+    ...
+  ],
+  "playlistName": "A creative name for this playlist",
+  "introTrack": "Which song from the playlist should play first (exact title)"
+}`;
+
+      const userPrompt = `Current Station:
+- Frequency: ${frequency || "88.1"} MHz
+- Station Name: ${stationName || "Phantom FM"}
+- Station Mood: ${stationMood || "Cozy Jazz"}
+- DJ Persona: ${djPersona || "Jazz"}
+- Currently Playing: ${currentSong || "Unknown"}
+
+Listener Voicemail Message: "${userMessage.trim()}"
+
+Please respond as DJ Claudio and create a perfect playlist for this listener. Remember: ONLY recommend songs from popular artists that are definitely available on Netease Cloud Music. Output strictly valid JSON.`;
+
+      const moonshot = getMoonshotClient();
+      const completion = await moonshot.chat.completions.create({
+        model: "moonshot-v1-8k",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0.85,
+      });
+
+      const raw = completion.choices?.[0]?.message?.content?.trim() || "";
+      const jsonMatch = raw.match(/\{[\s\S]*\}/);
+      const resultData = jsonMatch ? JSON.parse(jsonMatch[0]) : {};
+
+      const playlistRaw: Array<{ title: string; artist: string }> =
+        resultData.playlist || [];
+
+      // Resolve each track: Netease first, yt-dlp fallback
+      type PlaylistItem = {
+        title: string;
+        artist: string;
+        duration: number;
+        audioUrl: string;
+        picUrl?: string;
+        available: boolean;
+      };
+      const playlist: PlaylistItem[] = [];
+      const unresolved: string[] = [];
+
+      for (const item of playlistRaw) {
+        console.log(`[voicemail] resolving: "${item.title}" by "${item.artist}"`);
+        const query = `${item.title} ${item.artist}`;
+        let resolved = false;
+
+        // 1. Try Netease
+        const found = await findNeteaseTrack(item.title, item.artist);
+        if (found) {
+          playlist.push({
+            title: found.name,
+            artist: found.artist,
+            duration: Math.round(found.duration / 1000),
+            audioUrl: `/api/proxy/audio?query=${encodeURIComponent(query)}`,
+            picUrl: found.picUrl,
+            available: true,
+          });
+          resolved = true;
+        }
+
+        // 2. Try yt-dlp (check if stream URL is obtainable)
+        if (!resolved) {
+          try {
+            const ytUrl = await getStreamUrl(query);
+            if (ytUrl) {
+              playlist.push({
+                title: item.title,
+                artist: item.artist,
+                duration: 240,
+                audioUrl: `/api/proxy/audio?query=${encodeURIComponent(query)}`,
+                available: true,
+              });
+              resolved = true;
+            }
+          } catch {
+            // yt-dlp failed
+          }
+        }
+
+        if (!resolved) {
+          playlist.push({
+            title: item.title,
+            artist: item.artist,
+            duration: 0,
+            audioUrl: "",
+            available: false,
+          });
+          unresolved.push(`${item.title} - ${item.artist}`);
+        }
+      }
+
+      const availableCount = playlist.filter((p) => p.available).length;
+      console.log(`[voicemail] resolved ${availableCount}/${playlist.length} tracks`);
+
+      res.json({
+        djReply:
+          resultData.djReply ||
+          "Hey there! DJ Claudio here. I've put together something special just for you.",
+        playlistName: resultData.playlistName || "DJ Claudio's Picks",
+        introTrack: resultData.introTrack || playlist.find((p) => p.available)?.title || "",
+        playlist,
+        unresolved,
+      });
+    } catch (error: any) {
+      console.error("Error processing voicemail:", error);
+      res.status(500).json({
+        error: "Failed to process voicemail",
+        message: error.message || String(error),
+      });
+    }
+  });
+
+  // ==================== Audience Chatroom AI Generation ====================
+
+  interface VirtualUserDef {
+    id: string;
+    name: string;
+    personality: string;
+    speakingStyle: string;
+  }
+
+  function getPersonasForStation(stationIdx: number): VirtualUserDef[] {
+    const personaMap: Record<number, VirtualUserDef[]> = {
+      0: [
+        { id: "jazz_cozycat", name: "CozyCat", personality: "Warm, maternal jazz fan. Always drinking coffee. Loves rainy nights and mellow saxophones.", speakingStyle: "Uses words like 'smooth', 'buttery', 'velvety'. Warm and comforting tone." },
+        { id: "jazz_midnight", name: "MidnightRider", personality: "Night owl taxi driver. Short, blue-collar wisdom. Calls everyone 'friend'.", speakingStyle: "Short sentences. Gritty but warm. References driving and late-night streets." },
+        { id: "jazz_vinyl", name: "VinylVera", personality: "Purist audiophile obsessed with analog warmth and tube amps. Slightly snobbish but kind.", speakingStyle: "Technical about sound quality. Mentions 'warmth', 'crackle', 'pressing quality'." },
+        { id: "jazz_bassist", name: "WalkingBass", personality: "Jazz musician and music theory nerd. Notices chord changes and key modulations.", speakingStyle: "Comments on chord progressions, bass lines, rhythm. Uses ♪ and music lingo." },
+        { id: "jazz_rainman", name: "Rainman", personality: "Melancholy intellectual. Quotes poetry and old films. Loves rain and solitude.", speakingStyle: "Poetic, cryptic. Uses ellipses... Short reflective phrases. References noir films." },
+        { id: "jazz_bookworm", name: "BookwormLenny", personality: "Bookstore owner type. Relates every song to a novel. Gentle and erudite.", speakingStyle: "References books and authors. Warm, slightly old-fashioned vocabulary." },
+      ],
+      1: [
+        { id: "synth_neon", name: "NeonPixel", personality: "Retro-gamer living in 80s nostalgia. All-caps excitement about arcade games and synth sounds.", speakingStyle: "UPPERCASE enthusiasm. Drops references to Pac-Man, OutRun, and neon aesthetics." },
+        { id: "synth_hacker", name: "GhostHacker", personality: "Cyberpunk netrunner persona. Speaks in glitchy fragments about the digital underground.", speakingStyle: "Glitchy, fragmented. Uses 'jack in', 'ICE', 'mainframe'. Lowercase, minimal punctuation." },
+        { id: "synth_racer", name: "HighwayDrift", personality: "Street racer talking about cars, speed, and night drives on the cyber-highway.", speakingStyle: "Short, fast sentences. References RPM, nitro, and the open road." },
+        { id: "synth_chrome", name: "ChromeAngel", personality: "Futuristic dreamer poetic about neon lights, holograms, and chrome skies.", speakingStyle: "Ethereal, aesthetic. Describes colors and light. Uses '✨' occasionally." },
+        { id: "synth_unit", name: "Unit_734", personality: "Self-aware AI persona fascinated by human music. Refers to self as 'this unit'.", speakingStyle: "Robotic yet curious. 'This unit observes...' Third-person self-reference." },
+        { id: "synth_akai", name: "Akai808", personality: "Electronic music producer. Technical about synth sounds, arpeggios, and drum patterns.", speakingStyle: "Talks about oscillators, filters, sidechain compression. Producer lingo." },
+      ],
+      2: [
+        { id: "pop_glitter", name: "GlitterBomb", personality: "Hyper-enthusiastic pop fan with lots of energy. Lives for chart-toppers and dance breaks.", speakingStyle: "OMG!! YASSS! Capital letters and excitement. Short, punchy, energetic." },
+        { id: "pop_gym", name: "GymRatRay", personality: "Always at the gym. Relates songs to workout sets. Motivational energy.", speakingStyle: "One more rep!! Talks about sets, PRs, cardio. Motivational shouting." },
+        { id: "pop_chart", name: "ChartWatcher", personality: "Statistics nerd tracking chart positions and streaming numbers. Data-driven.", speakingStyle: "Drops stats and numbers. 'This peaked at #3 for 8 weeks.' Analytical." },
+        { id: "pop_dancer", name: "StudioDancer", personality: "Dance teacher commenting on tempo, beat, and danceability. Energetic and rhythmic.", speakingStyle: "Counts beats. Talks choreography. 'This is a perfect 8-count!'" },
+        { id: "pop_cheer", name: "CheerCaptain", personality: "Positive vibes only. Every comment is a pep talk. Loves everyone unconditionally.", speakingStyle: "YOU'RE AMAZING!! Spreads positivity. Heart emojis and encouragement." },
+        { id: "pop_club", name: "ClubHopper", personality: "Nightlife enthusiast talking about clubs, parties, and weekend energy.", speakingStyle: "Lit 🔥. Talks about the dancefloor, DJ sets, and last night's party." },
+      ],
+      3: [
+        { id: "lofi_study", name: "StudyBud", personality: "College student commenting while studying. Mentions exams, coffee, and late nights.", speakingStyle: "Tired but grateful. 'cramming for finals... this helps.' Relaxed and casual." },
+        { id: "lofi_zen", name: "ZenGardener", personality: "Meditative soul. Comments about mindfulness, breathing, and peaceful vibes.", speakingStyle: "Calm, slow-paced. 'Breathe in... breathe out...' Spaces between thoughts." },
+        { id: "lofi_dream", name: "Daydreamer", personality: "Lost in thought. Ethereal comments drifting off topic. Gentle and floating.", speakingStyle: "Trails off... dreamy metaphors... clouds and stars and gentle breezes." },
+        { id: "lofi_artist", name: "SketchPad", personality: "Visual artist relating music to drawing and painting. Describes colors and textures.", speakingStyle: "Visual descriptions. 'This sounds like watercolor blues and soft grays.'" },
+        { id: "lofi_3am", name: "3amThinker", personality: "Chronic insomniac. Reflective, philosophical comments in quiet whispers.", speakingStyle: "Whispery, short. 'can't sleep... but this is nice.' Deep thoughts at 3am." },
+        { id: "lofi_plant", name: "PlantMom", personality: "Cares for houseplants. Gentle, nurturing. Compares songs to growing things.", speakingStyle: "Nurturing tone. 'my monstera loves this track.' Gentle and green-thumbed." },
+      ],
+    };
+
+    const roaming: VirtualUserDef[] = [
+      { id: "roam_newbie", name: "NewListener", personality: "First-time listener curious about how radio works. Enthusiastic discovery.", speakingStyle: "Wow!! How does this work? Curious questions. Excited about everything." },
+      { id: "roam_salty", name: "SlightlySalty", personality: "Lovable cynic pretending to be unimpressed but secretly a loyal superfan.", speakingStyle: "Deadpan humor. 'I guess this is... okay.' Backhanded compliments. Secretly loves it." },
+    ];
+
+    return [...(personaMap[stationIdx] || personaMap[0]), ...roaming];
+  }
+
+  function getFallbackMessages(stationIdx: number): Array<{ sender: string; text: string; avatarSeed: string }> {
+    const fallbacks: Record<number, Array<{ sender: string; text: string; avatarSeed: string }>> = {
+      0: [
+        { sender: "CozyCat", text: "This set is just what I needed tonight.", avatarSeed: "jazz_cozycat" },
+        { sender: "VinylVera", text: "You can really hear the warmth in this recording.", avatarSeed: "jazz_vinyl" },
+        { sender: "MidnightRider", text: "Perfect cruising music right here.", avatarSeed: "jazz_midnight" },
+      ],
+      1: [
+        { sender: "NeonPixel", text: "THIS SYNTH HITS DIFFERENT AT MIDNIGHT", avatarSeed: "synth_neon" },
+        { sender: "ChromeAngel", text: "the neon just hits different tonight ✨", avatarSeed: "synth_chrome" },
+        { sender: "HighwayDrift", text: "This track's BPM is perfect for the highway.", avatarSeed: "synth_racer" },
+      ],
+      2: [
+        { sender: "GlitterBomb", text: "OMG THIS IS MY JAM!! TURN IT UP!!", avatarSeed: "pop_glitter" },
+        { sender: "CheerCaptain", text: "Y'all are the BEST audience on the dial!! 💖", avatarSeed: "pop_cheer" },
+        { sender: "ClubHopper", text: "This would go CRAZY on the dancefloor rn 🔥", avatarSeed: "pop_club" },
+      ],
+      3: [
+        { sender: "StudyBud", text: "chapter 12 and this lofi... we're in the zone", avatarSeed: "lofi_study" },
+        { sender: "ZenGardener", text: "just breathe... this track is pure peace", avatarSeed: "lofi_zen" },
+        { sender: "3amThinker", text: "it's 3am and this song understands me", avatarSeed: "lofi_3am" },
+      ],
+    };
+    return fallbacks[stationIdx] || fallbacks[0];
+  }
+
+  app.post("/api/chatroom/generate", async (req, res) => {
+    try {
+      const {
+        frequency,
+        stationName,
+        stationMood,
+        currentSongTitle,
+        currentSongArtist,
+        lastDjScript,
+        recentChat,
+        trigger,
+        userMessage,
+        userNickname,
+        stationIdx = 0,
+        messageCount = 2,
+      } = req.body || {};
+
+      const personas = getPersonasForStation(stationIdx);
+      const personaDescriptions = personas
+        .map((p) => `- ${p.name} (id: ${p.id}): ${p.personality} Speaking style: ${p.speakingStyle}`)
+        .join("\n");
+
+      const chatHistory = (recentChat || [])
+        .map((m: any) => `${m.sender}: ${m.text}`)
+        .join("\n");
+
+      let scenarioPrompt = "";
+      if (trigger === "user_message") {
+        scenarioPrompt = `A real listener named "${userNickname || "Anonymous"}" just said: "${userMessage}". The virtual users should respond naturally — some may reply directly, others may continue their own conversation.`;
+      } else if (trigger === "ambient") {
+        scenarioPrompt = `The virtual users are chatting among themselves. Generate organic, unprompted conversation about the current vibe, the song playing, or casual radio banter.`;
+      } else {
+        scenarioPrompt = `This is the initial chatroom opening. Generate welcoming opening messages from the virtual listeners as they tune in.`;
+      }
+
+      const systemPrompt = `You are a chatroom simulation engine for Phantom FM, an AI-powered radio station. You generate authentic, casual chat messages from distinct virtual listener personas. Each persona must stay strictly in character. Messages should feel like a real live chatroom — spontaneous, imperfect, and human. Never break character or explain that you are an AI. Never use bracket instructions or meta-commentary. Keep messages concise (15-100 characters each) like real chat messages. Use natural internet chat language — abbreviations, casual tone, occasional lowercase. Do NOT use markdown formatting.`;
+
+      const userPrompt = `## Current Station
+- Name: ${stationName || "Phantom FM"}
+- Mood: ${stationMood || "On Air"}
+- Frequency: ${frequency || "88.1"} MHz
+- Now Playing: "${currentSongTitle || "Unknown"}" by ${currentSongArtist || "Unknown"}
+${lastDjScript ? `- DJ Claudio just said: "${lastDjScript.slice(0, 200)}"` : ""}
+
+## Available Virtual Listeners
+${personaDescriptions}
+
+## Recent Chat History
+${chatHistory || "(No messages yet — the chatroom is empty.)"}
+
+## Task
+${scenarioPrompt}
+
+Generate exactly ${messageCount} chat message(s) from DIFFERENT virtual listeners. Pick personas that make sense together. Each message must:
+1. Be 15-100 characters long (concise, like real chat messages).
+2. Sound like a real person chatting casually in a radio station audience chatroom.
+3. Stay in character for the specific persona assigned.
+4. May reference the current song, the station vibe, the DJ's last comment, or another virtual user's message.
+5. Use natural internet chat language (abbreviations, occasional lowercase, informal tone).
+
+Return the result as a JSON array of message objects. Each object must have:
+- "sender": The persona's DISPLAY NAME exactly as listed (e.g. "CozyCat" not "jazz_cozycat", "NeonPixel" not "synth_neon")
+- "text": The chat message (15-100 characters)
+- "avatarSeed": The persona's id (e.g. "jazz_cozycat")
+
+IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
+
+      const moonshot = getMoonshotClient();
+      const completion = await moonshot.chat.completions.create({
+        model: "moonshot-v1-8k",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0.9,
+      });
+
+      const raw = completion.choices?.[0]?.message?.content?.trim() || "[]";
+      const jsonMatch = raw.match(/\[[\s\S]*\]/);
+      const messages = jsonMatch ? JSON.parse(jsonMatch[0]) : [];
+      const validMessages = (Array.isArray(messages) ? messages : [])
+        .filter((m: any) => m.sender && m.text && m.avatarSeed)
+        .slice(0, messageCount);
+
+      console.log(`[chatroom] generated ${validMessages.length} messages (trigger: ${trigger})`);
+      res.json({ messages: validMessages });
+    } catch (error: any) {
+      console.error("[chatroom] error:", error.message);
+      // Return fallback messages so the chat never looks broken
+      const fallbackIdx = req.body?.stationIdx || 0;
+      const fallbackMsgs = getFallbackMessages(fallbackIdx);
+      res.status(200).json({
+        error: "Failed to generate chatroom messages",
+        message: error.message || String(error),
+        fallback: true,
+        messages: fallbackMsgs,
+      });
+    }
+  });
+
+  // ==================== Landing Page & Netease Login ====================
+
+  // Check cookie status for landing page
+  app.get("/check-cookie", (_req, res) => {
+    const cookie = getActiveCookie();
+    const hasCookie = !!(cookie && cookie.includes("MUSIC_U"));
+    res.json({ hasCookie });
+  });
+
+  // Serve QR login page (regenerate fresh QR on each load)
+  app.get("/login", async (_req, res) => {
+    try {
+      const Ncm = (await import("NeteaseCloudMusicApi")).default;
+      const keyRes = await Ncm.login_qr_key({});
+      const key = (keyRes as any).body?.data?.unikey;
+      if (!key) throw new Error("Failed to get QR key");
+
+      const qrRes = await Ncm.login_qr_create({ key, qrimg: true });
+      const qrImg = (qrRes as any).body?.data?.qrimg || "";
+
+      const html = `<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Phantom FM — 网易云登录</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#1a1a1a;color:#e0e0e0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem}
+  h1{font-size:1.5rem;font-weight:300;letter-spacing:.1em;margin-bottom:.5rem;color:#fff}
+  h1 span{color:#FF5F00;font-weight:600}
+  .sub{font-size:.85rem;color:#888;margin-bottom:1.5rem;line-height:1.6}
+  .qr-box{background:#fff;padding:20px;border-radius:12px;border:3px solid #FF5F00;display:inline-block;margin-bottom:1.5rem}
+  .qr-box img{width:240px;height:240px;display:block}
+  .steps{text-align:left;display:inline-block;font-size:.8rem;color:#aaa;line-height:2}
+  .steps .done{color:#6fcf6f}
+  .steps .active{color:#FF5F00;font-weight:bold;animation:pulse 1.5s ease-in-out infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+  .back{display:inline-block;margin-top:2rem;color:#888;text-decoration:none;font-size:.8rem;border:1px solid #444;padding:8px 20px;border-radius:20px;transition:all .2s}
+  .back:hover{border-color:#FF5F00;color:#FF5F00}
+  #status{font-size:.85rem;min-height:1.5em;margin-top:1rem}
+</style></head>
+<body>
+  <h1>PHANTOM <span>FM</span> · 网易云登录</h1>
+  <p class="sub">扫描二维码登录网易云音乐<br>解锁完整曲库 · VIP 会员无损音质</p>
+  <div class="qr-box"><img id="qr" src="${qrImg}" alt="QR Code"></div>
+  <div class="steps">
+    <span class="active">📱 1. 打开网易云音乐 App 扫描二维码</span><br>
+    <span>✅ 2. 在手机上点击「确认登录」</span><br>
+    <span>✅ 3. 自动返回 Phantom FM</span>
+  </div>
+  <p id="status" style="color:#FF5F00;">⏳ 等待扫码...</p>
+  <a class="back" href="/">← 返回首页</a>
+<script>
+  const KEY = "${key}";
+  let lastCode = 0;
+  async function poll() {
+    try {
+      const r = await fetch("/api/netease/qr-check?key=" + KEY);
+      const data = await r.json();
+      if (data.code !== lastCode) {
+        if (data.code === 801) {
+          document.getElementById("status").textContent = "⏳ 等待扫码...";
+        } else if (data.code === 802) {
+          document.getElementById("status").textContent = "📱 已扫描！请在手机上点击「确认登录」";
+          document.querySelector(".steps").innerHTML =
+            '<span>✅ 1. 扫码成功</span><br><span class="active">📱 2. 请在手机上点击「确认登录」</span><br><span>✅ 3. 自动返回 Phantom FM</span>';
+        } else if (data.code === 803) {
+          document.getElementById("status").textContent = "✅ 登录成功！正在跳转...";
+          document.getElementById("status").style.color = "#6fcf6f";
+          setTimeout(() => { window.location.href = "/app"; }, 1000);
+          return;
+        } else if (data.code === 800) {
+          document.getElementById("status").textContent = "❌ QR 码已过期，请刷新页面";
+          document.getElementById("status").style.color = "#cf6f6f";
+          return;
+        }
+        lastCode = data.code;
+      }
+    } catch(e) {}
+    setTimeout(poll, 2000);
+  }
+  poll();
+</script>
+</body></html>`;
+      res.type("html").send(html);
+    } catch (err: any) {
+      res.status(500).send(`<h1>QR login failed</h1><p>${err.message}</p><a href="/">← Back</a>`);
+    }
+  });
+
+  // QR poll endpoint (called by login page JS)
+  app.get("/api/netease/qr-check", async (req, res) => {
+    try {
+      const key = req.query.key as string;
+      if (!key) return res.status(400).json({ error: "key required" });
+      const Ncm = (await import("NeteaseCloudMusicApi")).default;
+      const result = await Ncm.login_qr_check({ key });
+      const code = (result as any).body?.code;
+      if (code === 803) {
+        const cookie = (result as any).body?.cookie || "";
+        const DATA_DIR = path.join(process.cwd(), "data", "netease");
+        const LOCAL_CONFIG = path.join(DATA_DIR, "local.config.json");
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+        let prev = {};
+        try { prev = JSON.parse(fs.readFileSync(LOCAL_CONFIG, "utf8")); } catch (_) {}
+        fs.writeFileSync(LOCAL_CONFIG, JSON.stringify({ ...prev, cookie, source: "qr-login", updatedAt: new Date().toISOString() }, null, 2));
+        setActiveCookie(cookie);
+      }
+      res.json({ code: code || 0 });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Serve landing page at / (dev: public/, prod: dist/)
+  app.get("/", (_req, res) => {
+    const landingPath = path.join(process.cwd(),
+      process.env.NODE_ENV === "production" ? "dist" : "public",
+      "landing.html");
+    if (fs.existsSync(landingPath)) {
+      res.sendFile(landingPath);
+    } else {
+      // Fallback: serve a minimal landing page
+      res.type("html").send(`<!doctype html><html lang="zh-CN">
+<head><meta charset="utf-8"><title>Phantom FM</title></head>
+<body style="font-family:sans-serif;background:#1a1a1a;color:#e0e0e0;display:flex;align-items:center;justify-content:center;min-height:100vh;text-align:center">
+<div><h1 style="color:#FF5F00;font-weight:300;letter-spacing:.15em;font-size:2rem">PHANTOM <span style="font-weight:600">FM</span></h1>
+<p style="color:#888;margin:2rem 0">你的 AI 私人电台</p>
+<p><a href="/app" style="background:#FF5F00;color:#fff;padding:12px 32px;border-radius:8px;text-decoration:none;font-weight:600">🎧 打开 Phantom FM</a></p>
+</div></body></html>`);
+    }
+  });
+
+  // ==================== Serve static files / Vite middleware ====================
+
+  if (process.env.NODE_ENV !== "production") {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: "spa",
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.join(process.cwd(), "dist");
+    app.use(express.static(distPath));
+    app.get("*", (req, res) => {
+      res.sendFile(path.join(distPath, "index.html"));
+    });
+  }
+
+  // Resolve Netease cookie synchronously (env var or saved config) before starting
+  const resolvedCookie = resolveCookie();
+  if (resolvedCookie.cookie) {
+    setActiveCookie(resolvedCookie.cookie);
+    console.log(`[server] Netease cookie loaded (source: ${resolvedCookie.source})`);
+  } else {
+    console.log("[server] No Netease cookie — anonymous mode. Will attempt QR login.");
+  }
+
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`\n  🎵 Phantom FM Server → http://localhost:${PORT}\n`);
+
+    // Async: attempt QR login if no cookie is available (non-blocking)
+    if (!resolvedCookie.cookie) {
+      bootstrapNeteaseLogin().then((result) => {
+        if (result.ok) {
+          setActiveCookie(resolveCookie().cookie);
+          console.log(`[server] ✅ Netease login OK (source: ${result.source}, user: ${result.userId})`);
+        } else {
+          console.warn("[server] ⚠️ Netease anonymous mode — some songs may use YouTube fallback.");
+        }
+      }).catch((err) => {
+        console.warn("[server] QR login error:", err.message);
+      });
+    }
+  });
+}
+
+startServer();

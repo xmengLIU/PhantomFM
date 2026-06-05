@@ -1,0 +1,125 @@
+import Ncm from "NeteaseCloudMusicApi";
+import { getActiveCookie } from "./netease-session";
+
+export interface NeteaseTrack {
+  id: number;
+  name: string;
+  artist: string;
+  album: string;
+  duration: number; // ms
+  picUrl?: string;
+}
+
+function getCookieParam(): { cookie: string } | undefined {
+  const cookie = getActiveCookie();
+  return cookie ? { cookie } : undefined;
+}
+
+export async function searchNetease(
+  query: string,
+  limit = 5
+): Promise<NeteaseTrack[]> {
+  const cookieOpt = getCookieParam();
+  const res = await Ncm.search({ keywords: query, limit, type: 1, ...cookieOpt });
+  const body = res.body as any;
+  const songs = body?.result?.songs || [];
+  return songs.map((s: any) => ({
+    id: s.id,
+    name: s.name,
+    artist: s.artists?.map((a: any) => a.name).join(", ") || "",
+    album: s.album?.name || "",
+    duration: s.duration || 0,
+    picUrl: s.album?.picUrl || "",
+  }));
+}
+
+export async function getNeteaseUrl(
+  id: number,
+  br = 320000
+): Promise<string | null> {
+  const cookieOpt = getCookieParam();
+
+  // Strategy 1: song_url_v1 with level (best for VIP members)
+  // level: lossless > exhigh > higher > standard
+  // This API properly leverages Netease VIP membership
+  const levels = ["lossless", "exhigh", "higher", "standard"];
+  for (const level of levels) {
+    try {
+      const res = await Ncm.song_url_v1({ id, level, ...cookieOpt });
+      const data = (res.body as any)?.data?.[0];
+      if (data?.url) {
+        console.log(`[netease] song_url_v1 hit (level=${level}): id=${id}`);
+        return data.url;
+      }
+    } catch {
+      // try next level
+    }
+  }
+
+  // Strategy 2: fallback to classic song_url with br
+  try {
+    const res = await Ncm.song_url({ id, br, ...cookieOpt });
+    const data = (res.body as any)?.data?.[0];
+    if (data?.url) {
+      console.log(`[netease] song_url hit (br=${br}): id=${id}`);
+      return data.url;
+    }
+  } catch {
+    // fall through
+  }
+
+  return null;
+}
+
+/**
+ * Multi-strategy search: tries several query formats to maximize hit rate
+ */
+export async function findPlayableTrack(
+  title: string,
+  artist: string
+): Promise<(NeteaseTrack & { url: string }) | null> {
+  const queries = [
+    `${title} ${artist}`,   // title + artist
+    `${artist} ${title}`,   // artist + title
+    title,                   // title only
+    artist,                  // artist only
+  ];
+
+  const tried = new Set<number>();
+
+  for (const q of queries) {
+    try {
+      const tracks = await searchNetease(q, 5);
+      for (const t of tracks) {
+        if (tried.has(t.id)) continue;
+        tried.add(t.id);
+
+        const url = await getNeteaseUrl(t.id);
+        if (url) {
+          return { ...t, url };
+        }
+      }
+    } catch {
+      // try next strategy
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Batch resolve: resolve multiple song queries, returning playable tracks
+ */
+export async function resolveNeteaseTracks(
+  queries: string[]
+): Promise<{ query: string; track?: NeteaseTrack & { url: string } }[]> {
+  const results: { query: string; track?: NeteaseTrack & { url: string } }[] = [];
+  for (const query of queries) {
+    const parts = query.split(/\s+-\s+/);
+    const title = parts[0]?.trim() || query;
+    const artist = parts.slice(1).join(" - ").trim() || "";
+    const found = await findPlayableTrack(title, artist);
+    results.push({ query, track: found || undefined });
+  }
+  return results;
+}

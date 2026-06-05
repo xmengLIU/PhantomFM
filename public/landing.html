@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Phantom FM — Welcome</title>
+<style>
+  :root {
+    --orange: #FF5F00;
+    --bg: #1a1a1a;
+    --card: #252525;
+    --text: #e0e0e0;
+    --muted: #888;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  /* Animated radio wave background */
+  .waves {
+    position: fixed;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%);
+    width: 600px; height: 600px;
+    pointer-events: none;
+    opacity: 0.06;
+  }
+  .wave {
+    position: absolute;
+    top: 50%; left: 50%;
+    border: 2px solid var(--orange);
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    animation: ripple 4s ease-out infinite;
+  }
+  .wave:nth-child(1) { animation-delay: 0s; }
+  .wave:nth-child(2) { animation-delay: 0.5s; }
+  .wave:nth-child(3) { animation-delay: 1s; }
+  .wave:nth-child(4) { animation-delay: 1.5s; }
+  .wave:nth-child(5) { animation-delay: 2s; }
+  @keyframes ripple {
+    0% { width: 0; height: 0; opacity: 0.6; }
+    100% { width: 600px; height: 600px; opacity: 0; }
+  }
+
+  .container {
+    position: relative;
+    z-index: 10;
+    text-align: center;
+    max-width: 480px;
+    padding: 2rem;
+  }
+
+  .logo {
+    font-size: 3rem;
+    font-weight: 300;
+    letter-spacing: 0.15em;
+    margin-bottom: 0.5rem;
+    color: #fff;
+  }
+  .logo span {
+    color: var(--orange);
+    font-weight: 600;
+  }
+
+  .tagline {
+    font-size: 0.85rem;
+    color: var(--muted);
+    margin-bottom: 2.5rem;
+    line-height: 1.8;
+  }
+  .tagline .cn { display: block; }
+  .tagline .en { display: block; font-size: 0.78rem; opacity: 0.7; }
+
+  .cookie-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 0.75rem;
+    padding: 6px 14px;
+    border-radius: 20px;
+    margin-bottom: 2rem;
+    background: #1f3a1f;
+    color: #6fcf6f;
+    border: 1px solid #2d5a2d;
+  }
+  .cookie-status.logged-out {
+    background: #2a1f1f;
+    color: #cf6f6f;
+    border-color: #5a2d2d;
+  }
+  .cookie-status .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    animation: pulse-dot 2s ease-in-out infinite;
+  }
+  @keyframes pulse-dot {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  .buttons {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    align-items: center;
+  }
+
+  .btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    width: 100%;
+    max-width: 360px;
+    padding: 16px 24px;
+    border: none;
+    border-radius: 8px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.25s ease;
+    text-decoration: none;
+    letter-spacing: 0.02em;
+  }
+
+  .btn-primary {
+    background: var(--orange);
+    color: #fff;
+    box-shadow: 0 4px 20px rgba(255, 95, 0, 0.3);
+  }
+  .btn-primary:hover {
+    background: #ff7a2e;
+    box-shadow: 0 6px 28px rgba(255, 95, 0, 0.45);
+    transform: translateY(-1px);
+  }
+
+  .btn-secondary {
+    background: transparent;
+    color: var(--text);
+    border: 1px solid #444;
+  }
+  .btn-secondary:hover {
+    border-color: var(--orange);
+    color: var(--orange);
+  }
+
+  .btn-hint {
+    font-size: 0.7rem;
+    color: var(--muted);
+    margin-top: -4px;
+    margin-bottom: 4px;
+  }
+
+  .footer {
+    position: fixed;
+    bottom: 24px;
+    font-size: 0.65rem;
+    color: #555;
+    text-align: center;
+  }
+
+  .divider {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    max-width: 360px;
+    color: #444;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .divider::before, .divider::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: #333;
+  }
+</style>
+</head>
+<body>
+
+<div class="waves">
+  <div class="wave"></div>
+  <div class="wave"></div>
+  <div class="wave"></div>
+  <div class="wave"></div>
+  <div class="wave"></div>
+</div>
+
+<div class="container">
+  <div class="logo">PHANTOM <span>FM</span></div>
+  <div class="tagline">
+    <span class="cn">🎵 你的 AI 私人电台 — AI DJ · 虚拟听众 · 四大主题频率</span>
+    <span class="en">AI-Powered Private Radio · Living DJ · Virtual Audience · 4 Stations</span>
+  </div>
+
+  <div id="cookieBadge" class="cookie-status" style="display:none;">
+    <span class="dot"></span>
+    <span id="cookieText"></span>
+  </div>
+
+  <div class="buttons">
+    <a id="btnLogin" class="btn btn-primary" href="/login">
+      🎵 登录网易云音乐
+      <span style="font-weight:400;font-size:0.75rem;opacity:0.8;">解锁完整曲库 · VIP 会员音质</span>
+    </a>
+    <span class="btn-hint">登录后可播放网易云会员歌曲，无损音质</span>
+
+    <div class="divider">or</div>
+
+    <a id="btnSkip" class="btn btn-secondary" href="/app">
+      🎧 直接打开 Phantom FM
+      <span style="font-weight:400;font-size:0.75rem;opacity:0.6;">YouTube 降级方案也能播</span>
+    </a>
+    <span class="btn-hint">无需登录，使用 YouTube 作为音频源</span>
+  </div>
+</div>
+
+<div class="footer">
+  Phantom FM · Model FM-801 · v1.0.0
+</div>
+
+<script>
+  // Check cookie status
+  fetch('/check-cookie')
+    .then(r => r.json())
+    .then(data => {
+      const badge = document.getElementById('cookieBadge');
+      const text = document.getElementById('cookieText');
+      if (data.hasCookie) {
+        badge.className = 'cookie-status';
+        text.textContent = '✅ 已登录网易云 · VIP 会员音质可用';
+      } else {
+        badge.className = 'cookie-status logged-out';
+        text.textContent = '⚠ 未登录 · 部分歌曲将使用 YouTube 降级';
+      }
+      badge.style.display = 'inline-flex';
+    })
+    .catch(() => {});
+</script>
+
+</body>
+</html>
