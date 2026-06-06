@@ -40,12 +40,13 @@ export async function getNeteaseUrl(
   const cookieOpt = getCookieParam();
 
   // Strategy 1: song_url_v1 with level (best for VIP members)
-  // level: lossless > exhigh > higher > standard
+  // level: lossless > exhigh > hires > standard
   // This API properly leverages Netease VIP membership
-  const levels = ["lossless", "exhigh", "higher", "standard"];
+  const levels = ["lossless", "exhigh", "hires", "standard"] as const;
   for (const level of levels) {
     try {
-      const res = await Ncm.song_url_v1({ id, level, ...cookieOpt });
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const res = await Ncm.song_url_v1({ id, level: level as any, ...cookieOpt });
       const data = (res.body as any)?.data?.[0];
       if (data?.url) {
         console.log(`[netease] song_url_v1 hit (level=${level}): id=${id}`);

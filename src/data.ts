@@ -11,17 +11,31 @@ export const STATIONS: Station[] = [
     gradientFrom: "from-amber-950/80",
     gradientTo: "to-stone-900/90",
     songs: [
-      // Classic jazz standards + vocal jazz + Chinese jazz-influenced
-      { id: "jazz1", title: "Fly Me To The Moon", artist: "Frank Sinatra", duration: 129, audioUrl: "/api/proxy/audio?query=Frank+Sinatra+Fly+Me+To+The+Moon" },
-      { id: "jazz2", title: "What A Wonderful World", artist: "Louis Armstrong", duration: 140, audioUrl: "/api/proxy/audio?query=Louis+Armstrong+What+A+Wonderful+World" },
-      { id: "jazz3", title: "Don't Know Why", artist: "Norah Jones", duration: 181, audioUrl: "/api/proxy/audio?query=Norah+Jones+Dont+Know+Why" },
-      { id: "jazz4", title: "Dream A Little Dream Of Me", artist: "Ella Fitzgerald", duration: 183, audioUrl: "/api/proxy/audio?query=Ella+Fitzgerald+Dream+A+Little+Dream+Of+Me" },
-      { id: "jazz5", title: "My Funny Valentine", artist: "Chet Baker", duration: 157, audioUrl: "/api/proxy/audio?query=Chet+Baker+My+Funny+Valentine" },
-      { id: "jazz6", title: "The Look Of Love", artist: "Diana Krall", duration: 280, audioUrl: "/api/proxy/audio?query=Diana+Krall+The+Look+Of+Love" },
-      { id: "jazz7", title: "L-O-V-E", artist: "Nat King Cole", duration: 153, audioUrl: "/api/proxy/audio?query=Nat+King+Cole+L-O-V-E" },
-      { id: "jazz8", title: "Fly Me To The Moon (Bossa Nova)", artist: "Lisa Ono 小野丽莎", duration: 210, audioUrl: "/api/proxy/audio?query=小野丽莎+Fly+Me+To+The+Moon+bossa+nova" },
-      { id: "jazz9", title: "迷宫", artist: "王若琳", duration: 240, audioUrl: "/api/proxy/audio?query=王若琳+迷宫" },
-      { id: "jazz10", title: "三人游", artist: "方大同", duration: 260, audioUrl: "/api/proxy/audio?query=方大同+三人游" },
+      // ── Classic vocal jazz standards ──
+      { id: "j1", title: "Fly Me To The Moon", artist: "Frank Sinatra", duration: 150, audioUrl: "/api/proxy/audio?query=Frank+Sinatra+Fly+Me+To+The+Moon" },
+      { id: "j2", title: "What A Wonderful World", artist: "Louis Armstrong", duration: 138, audioUrl: "/api/proxy/audio?query=Louis+Armstrong+What+A+Wonderful+World" },
+      { id: "j3", title: "My Funny Valentine", artist: "Chet Baker", duration: 157, audioUrl: "/api/proxy/audio?query=Chet+Baker+My+Funny+Valentine" },
+      { id: "j4", title: "L-O-V-E", artist: "Nat King Cole", duration: 153, audioUrl: "/api/proxy/audio?query=Nat+King+Cole+LOVE" },
+      { id: "j5", title: "Dream A Little Dream Of Me", artist: "Ella Fitzgerald & Louis Armstrong", duration: 183, audioUrl: "/api/proxy/audio?query=Ella+Fitzgerald+Louis+Armstrong+Dream+A+Little+Dream+Of+Me" },
+      // ── Cool jazz & piano trio ──
+      { id: "j6", title: "Waltz for Debby", artist: "Bill Evans", duration: 240, audioUrl: "/api/proxy/audio?query=Bill+Evans+Waltz+for+Debby" },
+      { id: "j7", title: "Blue in Green", artist: "Miles Davis", duration: 327, audioUrl: "/api/proxy/audio?query=Miles+Davis+Blue+in+Green" },
+      { id: "j8", title: "Take Five", artist: "Dave Brubeck", duration: 324, audioUrl: "/api/proxy/audio?query=Dave+Brubeck+Take+Five" },
+      { id: "j9", title: "Naima", artist: "John Coltrane", duration: 261, audioUrl: "/api/proxy/audio?query=John+Coltrane+Naima" },
+      { id: "j10", title: "Infant Eyes", artist: "Wayne Shorter", duration: 394, audioUrl: "/api/proxy/audio?query=Wayne+Shorter+Infant+Eyes" },
+      // ── Bossa nova essentials ──
+      { id: "j11", title: "Corcovado (Quiet Nights of Quiet Stars)", artist: "Stan Getz & João Gilberto", duration: 251, audioUrl: "/api/proxy/audio?query=Stan+Getz+Joao+Gilberto+Corcovado" },
+      { id: "j12", title: "Wave", artist: "Antônio Carlos Jobim", duration: 174, audioUrl: "/api/proxy/audio?query=Antonio+Carlos+Jobim+Wave" },
+      { id: "j13", title: "Águas de Março", artist: "Elis Regina & Tom Jobim", duration: 212, audioUrl: "/api/proxy/audio?query=Elis+Regina+Tom+Jobim+Aguas+de+Marco" },
+      // ── Modern vocal jazz ──
+      { id: "j14", title: "Don't Know Why", artist: "Norah Jones", duration: 186, audioUrl: "/api/proxy/audio?query=Norah+Jones+Dont+Know+Why" },
+      { id: "j15", title: "The Look Of Love", artist: "Diana Krall", duration: 280, audioUrl: "/api/proxy/audio?query=Diana+Krall+The+Look+Of+Love" },
+      { id: "j16", title: "Dreams", artist: "Fleetwood Mac", duration: 257, audioUrl: "/api/proxy/audio?query=Fleetwood+Mac+Dreams" },
+      // ── Asian jazz elegance ──
+      { id: "j17", title: "Ipanema no Bossa", artist: "小野丽莎", duration: 220, audioUrl: "/api/proxy/audio?query=Lisa+Ono+小野丽莎+Ipanema+bossa+nova" },
+      { id: "j18", title: "Vincent", artist: "王若琳", duration: 260, audioUrl: "/api/proxy/audio?query=王若琳+Vincent" },
+      { id: "j19", title: "Orange Colored Sky", artist: "Natalie Cole", duration: 185, audioUrl: "/api/proxy/audio?query=Natalie+Cole+Orange+Colored+Sky" },
+      { id: "j20", title: "Just The Two of Us", artist: "Grover Washington Jr.", duration: 218, audioUrl: "/api/proxy/audio?query=Grover+Washington+Jr+Just+The+Two+of+Us" },
     ],
   },
   {
@@ -34,40 +48,69 @@ export const STATIONS: Station[] = [
     gradientFrom: "from-fuchsia-950/80",
     gradientTo: "to-slate-900/90",
     songs: [
-      // Synthwave / Retrowave / Electronic — neon-drenched 80s futurism
-      { id: "synth1", title: "Sunset", artist: "The Midnight", duration: 330, audioUrl: "/api/proxy/audio?query=The+Midnight+Sunset+synthwave" },
-      { id: "synth2", title: "Running In The Night", artist: "FM-84 feat. Ollie Wride", duration: 270, audioUrl: "/api/proxy/audio?query=FM-84+Running+In+The+Night+Ollie+Wride" },
-      { id: "synth3", title: "Nightcall", artist: "Kavinsky", duration: 256, audioUrl: "/api/proxy/audio?query=Kavinsky+Nightcall" },
-      { id: "synth4", title: "Tech Noir", artist: "Gunship", duration: 320, audioUrl: "/api/proxy/audio?query=Gunship+Tech+Noir" },
-      { id: "synth5", title: "Midnight City", artist: "M83", duration: 242, audioUrl: "/api/proxy/audio?query=M83+Midnight+City" },
-      { id: "synth6", title: "Get Lucky", artist: "Daft Punk", duration: 249, audioUrl: "/api/proxy/audio?query=Daft+Punk+Get+Lucky" },
-      { id: "synth7", title: "Future Club", artist: "Perturbator", duration: 300, audioUrl: "/api/proxy/audio?query=Perturbator+Future+Club" },
-      { id: "synth8", title: "Resonance", artist: "HOME", duration: 212, audioUrl: "/api/proxy/audio?query=HOME+Resonance+synthwave" },
-      { id: "synth9", title: "A Real Hero", artist: "College & Electric Youth", duration: 260, audioUrl: "/api/proxy/audio?query=College+Electric+Youth+A+Real+Hero" },
-      { id: "synth10", title: "Turbo Killer", artist: "Carpenter Brut", duration: 300, audioUrl: "/api/proxy/audio?query=Carpenter+Brut+Turbo+Killer" },
+      // ── Retrowave anthems ──
+      { id: "s1", title: "Nightcall", artist: "Kavinsky", duration: 256, audioUrl: "/api/proxy/audio?query=Kavinsky+Nightcall" },
+      { id: "s2", title: "A Real Hero", artist: "College & Electric Youth", duration: 268, audioUrl: "/api/proxy/audio?query=College+Electric+Youth+A+Real+Hero" },
+      { id: "s3", title: "Sunset", artist: "The Midnight", duration: 330, audioUrl: "/api/proxy/audio?query=The+Midnight+Sunset" },
+      { id: "s4", title: "Running In The Night", artist: "FM-84 feat. Ollie Wride", duration: 270, audioUrl: "/api/proxy/audio?query=FM-84+Ollie+Wride+Running+In+The+Night" },
+      { id: "s5", title: "Tech Noir", artist: "Gunship", duration: 320, audioUrl: "/api/proxy/audio?query=Gunship+Tech+Noir" },
+      // ── Darksynth / cyberpunk ──
+      { id: "s6", title: "Turbo Killer", artist: "Carpenter Brut", duration: 209, audioUrl: "/api/proxy/audio?query=Carpenter+Brut+Turbo+Killer" },
+      { id: "s7", title: "Future Club", artist: "Perturbator", duration: 301, audioUrl: "/api/proxy/audio?query=Perturbator+Future+Club" },
+      { id: "s8", title: "The Wrath of Code", artist: "Dan Terminus", duration: 344, audioUrl: "/api/proxy/audio?query=Dan+Terminus+The+Wrath+of+Code" },
+      { id: "s9", title: "Redline", artist: "Lazerhawk", duration: 282, audioUrl: "/api/proxy/audio?query=Lazerhawk+Redline" },
+      { id: "s10", title: "Out of Body", artist: "Dance With the Dead", duration: 240, audioUrl: "/api/proxy/audio?query=Dance+With+the+Dead+Out+of+Body" },
+      // ── Chillwave / dreamwave ──
+      { id: "s11", title: "Resonance", artist: "HOME", duration: 212, audioUrl: "/api/proxy/audio?query=HOME+Resonance" },
+      { id: "s12", title: "Klymaxx", artist: "Com Truise", duration: 263, audioUrl: "/api/proxy/audio?query=Com+Truise+Klymaxx" },
+      { id: "s13", title: "Girls and Boys", artist: "Timecop1983", duration: 257, audioUrl: "/api/proxy/audio?query=Timecop1983+Girls+and+Boys" },
+      // ── Classic synth nostalgia ──
+      { id: "s14", title: "Midnight City", artist: "M83", duration: 242, audioUrl: "/api/proxy/audio?query=M83+Midnight+City" },
+      { id: "s15", title: "Instant Crush", artist: "Daft Punk feat. Julian Casablancas", duration: 337, audioUrl: "/api/proxy/audio?query=Daft+Punk+Julian+Casablancas+Instant+Crush" },
+      // ── Underground/indie synth ──
+      { id: "s16", title: "Interceptor", artist: "Mitch Murder", duration: 238, audioUrl: "/api/proxy/audio?query=Mitch+Murder+Interceptor" },
+      { id: "s17", title: "Higher", artist: "Droid Bishop", duration: 256, audioUrl: "/api/proxy/audio?query=Droid+Bishop+Higher" },
+      { id: "s18", title: "Winter Games", artist: "Duett", duration: 277, audioUrl: "/api/proxy/audio?query=Duett+Winter+Games" },
+      { id: "s19", title: "Skyline", artist: "Sleepless Nights", duration: 244, audioUrl: "/api/proxy/audio?query=Sleepless+Nights+Skyline+synthwave" },
+      { id: "s20", title: "Dance Simulator", artist: "AWITW", duration: 224, audioUrl: "/api/proxy/audio?query=AWITW+Dance+Simulator+synthwave" },
     ],
   },
   {
     frequency: 98.1,
     name: "Metro Pop Energy",
-    mood: "Upbeat, lively, fast-paced commercial vibe",
+    mood: "Upbeat, lively, sophisticated pop with artistic edge",
     description: "The ultimate peak-time companion! DJ Claudio transforms into an enthusiastic, fast-talking presenter bringing high-tempo hits, jokes, and top charts.",
     accentClass: "cyan",
     textColor: "text-cyan-400",
     gradientFrom: "from-cyan-950/80",
     gradientTo: "to-zinc-900/90",
     songs: [
-      // Upbeat chart-topping pop / dance / K-pop
-      { id: "pop1", title: "Shake It Off", artist: "Taylor Swift", duration: 219, audioUrl: "/api/proxy/audio?query=Taylor+Swift+Shake+It+Off" },
-      { id: "pop2", title: "Levitating", artist: "Dua Lipa", duration: 203, audioUrl: "/api/proxy/audio?query=Dua+Lipa+Levitating" },
-      { id: "pop3", title: "Blinding Lights", artist: "The Weeknd", duration: 200, audioUrl: "/api/proxy/audio?query=The+Weeknd+Blinding+Lights" },
-      { id: "pop4", title: "Shape Of You", artist: "Ed Sheeran", duration: 234, audioUrl: "/api/proxy/audio?query=Ed+Sheeran+Shape+Of+You" },
-      { id: "pop5", title: "DDU-DU DDU-DU", artist: "BLACKPINK", duration: 210, audioUrl: "/api/proxy/audio?query=BLACKPINK+DDU-DU+DDU-DU" },
-      { id: "pop6", title: "Uptown Funk", artist: "Bruno Mars", duration: 269, audioUrl: "/api/proxy/audio?query=Bruno+Mars+Uptown+Funk" },
-      { id: "pop7", title: "Firework", artist: "Katy Perry", duration: 228, audioUrl: "/api/proxy/audio?query=Katy+Perry+Firework" },
-      { id: "pop8", title: "玫瑰少年", artist: "蔡依林", duration: 220, audioUrl: "/api/proxy/audio?query=蔡依林+玫瑰少年" },
-      { id: "pop9", title: "三天三夜", artist: "张惠妹", duration: 260, audioUrl: "/api/proxy/audio?query=张惠妹+三天三夜" },
-      { id: "pop10", title: "爱的主打歌", artist: "萧亚轩", duration: 230, audioUrl: "/api/proxy/audio?query=萧亚轩+爱的主打歌" },
+      // ── Sophisticated indie pop ──
+      { id: "p1", title: "Good Luck Babe", artist: "Chappell Roan", duration: 218, audioUrl: "/api/proxy/audio?query=Chappell+Roan+Good+Luck+Babe" },
+      { id: "p2", title: "Image", artist: "Magdalena Bay", duration: 198, audioUrl: "/api/proxy/audio?query=Magdalena+Bay+Image" },
+      { id: "p3", title: "Perfect Stranger", artist: "FKA twigs", duration: 221, audioUrl: "/api/proxy/audio?query=FKA+twigs+Perfect+Stranger" },
+      { id: "p4", title: "Sexy to Someone", artist: "Clairo", duration: 197, audioUrl: "/api/proxy/audio?query=Clairo+Sexy+to+Someone" },
+      { id: "p5", title: "Run Your Mouth", artist: "The Marías", duration: 168, audioUrl: "/api/proxy/audio?query=The+Marias+Run+Your+Mouth" },
+      // ── Indie dance / electro-pop ──
+      { id: "p6", title: "Cherry Blossom", artist: "Empire of the Sun", duration: 235, audioUrl: "/api/proxy/audio?query=Empire+of+the+Sun+Cherry+Blossom" },
+      { id: "p7", title: "King of Sweden", artist: "Future Islands", duration: 258, audioUrl: "/api/proxy/audio?query=Future+Islands+King+of+Sweden" },
+      { id: "p8", title: "The Less I Know The Better", artist: "Tame Impala", duration: 215, audioUrl: "/api/proxy/audio?query=Tame+Impala+The+Less+I+Know+The+Better" },
+      { id: "p9", title: "Back On 74", artist: "Jungle", duration: 203, audioUrl: "/api/proxy/audio?query=Jungle+Back+On+74" },
+      { id: "p10", title: "Losing You", artist: "Solange", duration: 259, audioUrl: "/api/proxy/audio?query=Solange+Losing+You" },
+      // ── French touch / nu-disco ──
+      { id: "p11", title: "Something About Us", artist: "Daft Punk", duration: 232, audioUrl: "/api/proxy/audio?query=Daft+Punk+Something+About+Us" },
+      { id: "p12", title: "D.A.N.C.E.", artist: "Justice", duration: 240, audioUrl: "/api/proxy/audio?query=Justice+DANCE" },
+      { id: "p13", title: "Je te laisserai des mots", artist: "Patrick Watson", duration: 158, audioUrl: "/api/proxy/audio?query=Patrick+Watson+Je+te+laisserai+des+mots" },
+      // ── Sophisticated K-pop ──
+      { id: "p14", title: "LOVE SCENARIO", artist: "iKON", duration: 187, audioUrl: "/api/proxy/audio?query=iKON+LOVE+SCENARIO" },
+      { id: "p15", title: "Blueming", artist: "IU", duration: 218, audioUrl: "/api/proxy/audio?query=IU+Blueming" },
+      // ── City pop / Japanese groove ──
+      { id: "p16", title: "Plastic Love", artist: "Mariya Takeuchi 竹内まりや", duration: 293, audioUrl: "/api/proxy/audio?query=竹内まりや+Mariya+Takeuchi+Plastic+Love" },
+      { id: "p17", title: "Stay With Me", artist: "Miki Matsubara 松原みき", duration: 307, audioUrl: "/api/proxy/audio?query=松原みき+Stay+With+Me" },
+      // ── Chinese alt-pop with edge ──
+      { id: "p18", title: "山海", artist: "草东没有派对", duration: 275, audioUrl: "/api/proxy/audio?query=草东没有派对+山海" },
+      { id: "p19", title: "你要如何我们就如何", artist: "告五人", duration: 252, audioUrl: "/api/proxy/audio?query=告五人+你要如何我们就如何" },
+      { id: "p20", title: "夏日漱石", artist: "橘子海", duration: 240, audioUrl: "/api/proxy/audio?query=橘子海+夏日漱石" },
     ],
   },
   {
@@ -80,17 +123,32 @@ export const STATIONS: Station[] = [
     gradientFrom: "from-emerald-950/80",
     gradientTo: "to-stone-900/90",
     songs: [
-      // Lo-fi / Chill / Acoustic / Study beats
-      { id: "lofi1", title: "小半", artist: "陈粒", duration: 300, audioUrl: "/api/proxy/audio?query=陈粒+小半" },
-      { id: "lofi2", title: "美好事物", artist: "房东的猫", duration: 199, audioUrl: "/api/proxy/audio?query=房东的猫+美好事物" },
-      { id: "lofi3", title: "出山", artist: "花粥", duration: 200, audioUrl: "/api/proxy/audio?query=花粥+出山" },
-      { id: "lofi4", title: "这一生关于你的风景", artist: "枯木逢春", duration: 263, audioUrl: "/api/proxy/audio?query=枯木逢春+这一生关于你的风景" },
-      { id: "lofi5", title: "River Flows In You", artist: "Yiruma", duration: 180, audioUrl: "/api/proxy/audio?query=Yiruma+River+Flows+In+You+piano" },
-      { id: "lofi6", title: "Merry Christmas Mr. Lawrence", artist: "坂本龍一", duration: 267, audioUrl: "/api/proxy/audio?query=坂本龍一+Merry+Christmas+Mr+Lawrence" },
-      { id: "lofi7", title: "Castle In The Sky", artist: "Joe Hisaishi", duration: 280, audioUrl: "/api/proxy/audio?query=Joe+Hisaishi+Caste+in+the+Sky" },
-      { id: "lofi8", title: "风向仪", artist: "DEPAPEPE", duration: 200, audioUrl: "/api/proxy/audio?query=DEPAPEPE+风向仪+acoustic+guitar" },
-      { id: "lofi9", title: "我的名字", artist: "焦迈奇", duration: 240, audioUrl: "/api/proxy/audio?query=焦迈奇+我的名字" },
-      { id: "lofi10", title: "奇跡の山", artist: "岸部眞明", duration: 210, audioUrl: "/api/proxy/audio?query=Masaaki+Kishibe+Miracle+Mountain+acoustic" },
+      // ── Jazzhop / lo-fi beats ──
+      { id: "l1", title: "Luv(sic) Part 3", artist: "Nujabes feat. Shing02", duration: 346, audioUrl: "/api/proxy/audio?query=Nujabes+Shing02+Luv+Sic+part+3" },
+      { id: "l2", title: "Flower Dance", artist: "DJ Okawari", duration: 269, audioUrl: "/api/proxy/audio?query=DJ+Okawari+Flower+Dance" },
+      { id: "l3", title: "Aruarian Dance", artist: "Nujabes", duration: 248, audioUrl: "/api/proxy/audio?query=Nujabes+Aruarian+Dance" },
+      { id: "l4", title: "Compassion", artist: "Uyama Hiroto", duration: 267, audioUrl: "/api/proxy/audio?query=Uyama+Hiroto+Compassion" },
+      { id: "l5", title: "Egyptian Pools", artist: "Jinsang", duration: 149, audioUrl: "/api/proxy/audio?query=Jinsang+Egyptian+Pools" },
+      { id: "l6", title: "In Your Arms", artist: "Saib.", duration: 173, audioUrl: "/api/proxy/audio?query=Saib+In+Your+Arms+lofi" },
+      // ── Piano & ambient ──
+      { id: "l7", title: "River Flows In You", artist: "Yiruma", duration: 183, audioUrl: "/api/proxy/audio?query=Yiruma+River+Flows+In+You" },
+      { id: "l8", title: "Merry Christmas Mr. Lawrence", artist: "坂本龍一", duration: 266, audioUrl: "/api/proxy/audio?query=坂本龍一+Ryuichi+Sakamoto+Merry+Christmas+Mr+Lawrence" },
+      { id: "l9", title: "A Town with an Ocean View", artist: "Joe Hisaishi 久石譲", duration: 236, audioUrl: "/api/proxy/audio?query=久石譲+Joe+Hisaishi+A+Town+with+an+Ocean+View" },
+      { id: "l10", title: "energy flow", artist: "坂本龍一", duration: 271, audioUrl: "/api/proxy/audio?query=坂本龍一+Ryuichi+Sakamoto+energy+flow" },
+      // ── Japanese post-rock / math rock ──
+      { id: "l11", title: "Two Moons", artist: "toe", duration: 292, audioUrl: "/api/proxy/audio?query=toe+Two+Moons" },
+      { id: "l12", title: "A Day in the Life", artist: "Ichiko Aoba 青葉市子", duration: 312, audioUrl: "/api/proxy/audio?query=青葉市子+Ichiko+Aoba+A+Day+in+the+Life" },
+      // ── Acoustic guitar ──
+      { id: "l13", title: "風の詩", artist: "押尾コータロー", duration: 232, audioUrl: "/api/proxy/audio?query=押尾コータロー+Kotaro+Oshio+風の詩" },
+      { id: "l14", title: "奇跡の山", artist: "岸部眞明", duration: 210, audioUrl: "/api/proxy/audio?query=Masaaki+Kishibe+岸部眞明+Miracle+Mountain" },
+      { id: "l15", title: "One Minute", artist: "DEPAPEPE", duration: 201, audioUrl: "/api/proxy/audio?query=DEPAPEPE+One+Minute" },
+      // ── Korean indie / ambient ──
+      { id: "l16", title: "Before Our Night Is Over", artist: "Aseul", duration: 234, audioUrl: "/api/proxy/audio?query=Aseul+Before+Our+Night+Is+Over" },
+      { id: "l17", title: "Like a Child", artist: "OOHYO", duration: 232, audioUrl: "/api/proxy/audio?query=OOHYO+Like+a+Child" },
+      // ── Modern jazz / fusion ──
+      { id: "l18", title: "Early Summer", artist: "Ryo Fukui 福居良", duration: 341, audioUrl: "/api/proxy/audio?query=Ryo+Fukui+福居良+Early+Summer" },
+      { id: "l19", title: "Haruka", artist: "Kanazu", duration: 192, audioUrl: "/api/proxy/audio?query=Kanazu+Haruka+piano" },
+      { id: "l20", title: "It's You", artist: "Haruka Nakamura", duration: 221, audioUrl: "/api/proxy/audio?query=Haruka+Nakamura+Its+You+lofi" },
     ],
   },
 ];
