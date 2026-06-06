@@ -198,47 +198,56 @@ phantom-fm/
 - **Volcengine TTS Key**（[console.volcengine.com](https://console.volcengine.com)）
 - （可选）**网易云音乐** 账号（解锁完整 VIP 曲库）
 
-### 1. 安装依赖
+### 1. 克隆项目并安装依赖 | Clone & Install
 
 ```bash
-cd phantom-fm
+git clone https://github.com/xmengLIU/PhantomFM.git
+cd PhantomFM
 npm install
 pip install yt-dlp
 ```
 
-### 2. 配置环境变量
+### 2. 配置 API 密钥 | Configure API Keys
 
 ```bash
 cp .env.example .env
 ```
 
-编辑 `.env`：
+编辑 `.env`，填入你的密钥：
 
 ```env
-# 必填
 MOONSHOT_API_KEY=your_moonshot_key_here
 VOLCENGINE_TTS_API_KEY=your_volcengine_tts_key_here
 VOLCENGINE_TTS_RESOURCE_ID=volc.service_type.10029
 VOLCENGINE_TTS_VOICE_TYPE=en_female_nadia_tips_emo_v2_mars_bigtts
-
-# 可选
-NETEASE_COOKIE=MUSIC_U=xxx; __csrf=xxx
-PORT=3000
-NODE_ENV=development
 ```
 
-### 3. 启动
+### 3. 启动服务器 | Start Server
 
 ```bash
 npm run dev
-# → http://localhost:3000
 ```
 
-> Vite 首次启动需要 3–5 秒。等待 `🎵 Phantom FM Server → http://localhost:3000` 出现后刷新浏览器。
+看到以下输出表示启动成功：
 
-### 4. 登录网易云（可选但推荐）
+```
+🎵 Phantom FM Server → http://localhost:3000
+```
 
-打开 `http://localhost:3000` → 点击 **"登录网易云音乐"** → 用 App 扫码 → 自动跳转回电台。
+### 4. 打开网页 | Open in Browser
+
+在浏览器地址栏输入：
+
+> **http://localhost:3000**
+
+你会先看到**启动选择页**：
+
+| 选项 | 点击后 |
+|------|--------|
+| **🎵 登录网易云音乐** | 跳转 `/login` → 扫码 → 自动进入主应用 |
+| **🎧 直接打开 Phantom FM** | 跳过登录，进入主应用（YouTube 降级播放） |
+
+> 💡 登录网易云后，VIP 会员歌曲可以无损播放。不登录也能听，只是部分歌曲走 YouTube 降级（稍慢几秒）。
 
 ---
 
