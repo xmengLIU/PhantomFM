@@ -11,15 +11,15 @@ import { bootstrapNeteaseLogin, resolveCookie, setActiveCookie, getActiveCookie 
 
 dotenv.config();
 
-// Moonshot client (OpenAI-compatible)
-function getMoonshotClient(): OpenAI {
-  const apiKey = process.env.MOONSHOT_API_KEY;
+// DeepSeek client (OpenAI-compatible)
+function getDeepSeekClient(): OpenAI {
+  const apiKey = process.env.DEEPSEEK_API_KEY;
   if (!apiKey) {
-    throw new Error("MOONSHOT_API_KEY not set in .env");
+    throw new Error("DEEPSEEK_API_KEY not set in .env");
   }
   return new OpenAI({
     apiKey,
-    baseURL: "https://api.moonshot.cn/v1",
+    baseURL: "https://api.deepseek.com",
   });
 }
 
@@ -54,7 +54,7 @@ async function findNeteaseTrack(
 
 async function startServer() {
   const app = express();
-  const PORT = 3000;
+  const PORT = parseInt(process.env.PORT || "3000", 10);
 
   app.use(express.json());
 
@@ -99,7 +99,32 @@ async function startServer() {
         currentSong,
         nextSong,
         userMessage,
+        weekday,
+        weatherCondition,
+        temperature,
       } = req.body;
+
+      // Build day + weather context for DJ awareness
+      const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const dayName = dayNames[weekday] || "";
+      const isWeekend = weekday === 0 || weekday === 6;
+      const dayVibe = isWeekend
+        ? "It's the weekend! People are relaxing, unwinding, enjoying their free time. The vibe is laid-back, celebratory, carefree."
+        : "It's a workday. People are commuting, working, studying — they need focus energy during the day and wind-down comfort in the evening.";
+      const weatherLine = weatherCondition
+        ? `Current weather: ${weatherCondition}${temperature != null ? `, ${temperature}°C` : ""}.`
+        : "";
+
+      const weatherVibe = (() => {
+        const c = (weatherCondition || "").toLowerCase();
+        if (c.includes("clear") || c.includes("sun")) return "Sunny and bright — bring upbeat, radiant energy.";
+        if (c.includes("cloud")) return "Overcast skies — a mellow, introspective mood fits perfectly.";
+        if (c.includes("rain") || c.includes("drizzle") || c.includes("shower")) return "Rainy weather — cozy, warm, comforting vibes. Perfect for staying in with good music.";
+        if (c.includes("fog")) return "Foggy and mysterious — a hazy, dreamlike atmosphere.";
+        if (c.includes("snow")) return "Snowy! — magical, quiet, serene winter wonderland energy.";
+        if (c.includes("storm")) return "Stormy weather — dramatic, powerful, high-energy or shelter-from-the-storm comfort.";
+        return "";
+      })();
 
       let userPrompt = `You are DJ Claudio, the charisma-filled AI radio host of Phantom FM.
 Current Station Information:
@@ -110,12 +135,16 @@ Current Station Information:
 Transition Scene context:
 - Previous Song played: "${currentSong || "Unknown Intro"}"
 - Incoming Song up next: "${nextSong || "Upbeat Rhythms"}"
+
+Real-world context (you MUST naturally reference this in your on-air talk):
+- Today is ${dayName}. ${dayVibe}
+${weatherLine ? `- ${weatherLine} ${weatherVibe}` : ""}
 `;
 
       if (userMessage) {
         userPrompt += `- There is an incoming call/message from a live listener! Message: "${userMessage}". You absolute MUST address this listener message in your talk on-air! Be friendly, witty, respond to their call directly, and weave it into the transition.`;
       } else {
-        userPrompt += `- Address the general radio audience. Share a brief poetic observation, witty banter, or radio standard greeting that fits your station style/vibe, and make a transition.`;
+        userPrompt += `- Address the general radio audience. Share a brief poetic observation, witty banter, or radio standard greeting that fits your station style/vibe, and make a transition. Reference the day and weather naturally — like a real DJ glancing out the studio window.`;
       }
 
       userPrompt += `
@@ -138,9 +167,9 @@ You MUST output strictly valid JSON with exactly these fields:
   "trackIntro": "A short, snappy introduction sentence specifically introducing the incoming song."
 }`;
 
-      const moonshot = getMoonshotClient();
-      const completion = await moonshot.chat.completions.create({
-        model: "moonshot-v1-8k",
+      const ds = getDeepSeekClient();
+      const completion = await ds.chat.completions.create({
+        model: "deepseek-chat",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -325,11 +354,32 @@ You MUST output strictly valid JSON with exactly these fields:
         stationMood,
         djPersona,
         currentSong,
+        weekday,
+        weatherCondition,
+        temperature,
       } = req.body || {};
 
       if (!userMessage?.trim()) {
         return res.status(400).json({ error: "userMessage is required" });
       }
+
+      // Build day + weather context
+      const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const dayName = dayNames[weekday] || "";
+      const isWeekend = weekday === 0 || weekday === 6;
+      const dayVibe = isWeekend
+        ? "weekend/relaxation/leisure/fun"
+        : "weekday/work/study/commute/productivity";
+      const weatherVibe = (() => {
+        const c = (weatherCondition || "").toLowerCase();
+        if (c.includes("clear") || c.includes("sun")) return "sunny, bright, upbeat, energetic";
+        if (c.includes("cloud")) return "overcast, mellow, introspective, calm";
+        if (c.includes("rain") || c.includes("drizzle") || c.includes("shower")) return "rainy, cozy, warm, comforting";
+        if (c.includes("fog")) return "foggy, mysterious, dreamy, ambient";
+        if (c.includes("snow")) return "snowy, magical, serene, quiet";
+        if (c.includes("storm")) return "stormy, dramatic, powerful, intense";
+        return "neutral";
+      })();
 
       const systemPrompt = `You are DJ Claudio (克劳迪奥), an immersive, expressive, professional AI radio DJ on Phantom FM.
 You have access to Netease Cloud Music (网易云音乐), the largest music platform in China.
@@ -352,9 +402,14 @@ Your DJ persona depends on the current frequency:
 - Pop/Energy (e.g. 98.1 MHz): High speed, hyper-excited. Recommend: 周杰伦, BTS, BLACKPINK, Taylor Swift, Ed Sheeran
 - Lo-fi Chill (e.g. 107.7 MHz): Soft-spoken, relaxing. Recommend: 毛不易, 赵雷, 陈粒, Billie Eilish, 林俊杰
 
+CRITICAL — Real-world context you MUST consider when curating the playlist:
+- Today is ${dayName}. This is a ${dayVibe} kind of day.
+${weatherCondition ? `- Current weather: ${weatherCondition}${temperature != null ? `, ${temperature}°C` : ""}. The mood is: ${weatherVibe}.` : ""}
+- You MUST select songs whose mood and energy match BOTH the listener's request AND today's real-world conditions (day type + weather). A rainy weekday calls for different music than a sunny weekend!
+
 When a listener calls in with a request, you MUST:
-1. Respond warmly as that DJ persona
-2. Create a curated playlist of 6-8 real songs that match their request AND your station's vibe
+1. Respond warmly as that DJ persona, naturally mentioning the day/weather in your reply
+2. Create a curated playlist of 6-8 real songs that match their request, your station's vibe, AND today's real-world mood
 3. ONLY recommend songs from the artists listed above, or similarly popular artists
 4. For each song, provide the exact song name and artist name
 
@@ -380,9 +435,9 @@ Listener Voicemail Message: "${userMessage.trim()}"
 
 Please respond as DJ Claudio and create a perfect playlist for this listener. Remember: ONLY recommend songs from popular artists that are definitely available on Netease Cloud Music. Output strictly valid JSON.`;
 
-      const moonshot = getMoonshotClient();
-      const completion = await moonshot.chat.completions.create({
-        model: "moonshot-v1-8k",
+      const ds = getDeepSeekClient();
+      const completion = await ds.chat.completions.create({
+        model: "deepseek-chat",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -476,6 +531,166 @@ Please respond as DJ Claudio and create a perfect playlist for this listener. Re
       res.status(500).json({
         error: "Failed to process voicemail",
         message: error.message || String(error),
+      });
+    }
+  });
+
+  // ==================== Playlist Extension (infinite stream) ====================
+
+  app.post("/api/playlist/extend", async (req, res) => {
+    try {
+      const { request, stationName, stationMood, frequency, recentTitles } = req.body || {};
+
+      if (!request?.trim()) {
+        return res.status(400).json({ error: "request is required" });
+      }
+
+      const systemPrompt = `You are DJ Claudio on Phantom FM. A listener requested a smart playlist. Now you need to recommend ONE MORE song that fits the same vibe. Output ONLY valid JSON: {"title": "Song Name", "artist": "Artist Name"}. Pick a real, well-known song.`;
+
+      const userPrompt = `Original listener request: "${request.trim()}"
+Station: ${stationName || "Phantom FM"} (${stationMood || "On Air"}, ${frequency || "88.1"} MHz)
+Recently played: ${(recentTitles || []).slice(-5).join(", ") || "none yet"}
+
+Recommend ONE new song (title + artist) that fits the original request vibe and hasn't been played yet. Output strictly valid JSON.`;
+
+      const ds = getDeepSeekClient();
+      const completion = await ds.chat.completions.create({
+        model: "deepseek-chat",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0.9,
+      });
+
+      const raw = completion.choices?.[0]?.message?.content?.trim() || "";
+      const jsonMatch = raw.match(/\{[\s\S]*\}/);
+      const data = jsonMatch ? JSON.parse(jsonMatch[0]) : {};
+
+      const title = data.title || "";
+      const artist = data.artist || "";
+      if (!title || !artist) {
+        return res.json({ track: null, error: "AI failed to suggest a track" });
+      }
+
+      console.log(`[playlist/extend] AI suggested: "${title}" by "${artist}"`);
+
+      // Resolve against Netease first, then YouTube
+      const query = `${title} ${artist}`;
+      const found = await findNeteaseTrack(title, artist);
+      if (found) {
+        const track = {
+          title: found.name,
+          artist: found.artist,
+          duration: Math.round(found.duration / 1000),
+          audioUrl: `/api/proxy/audio?query=${encodeURIComponent(query)}`,
+          picUrl: found.picUrl,
+          available: true,
+        };
+        console.log(`[playlist/extend] Netease hit: "${found.name}"`);
+        return res.json({ track });
+      }
+
+      // YouTube fallback
+      try {
+        const ytUrl = await getStreamUrl(query);
+        if (ytUrl) {
+          const track = {
+            title,
+            artist,
+            duration: 240,
+            audioUrl: `/api/proxy/audio?query=${encodeURIComponent(query)}`,
+            available: true,
+          };
+          console.log(`[playlist/extend] YouTube hit: "${title}"`);
+          return res.json({ track });
+        }
+      } catch {
+        // fall through
+      }
+
+      res.json({ track: null, error: "No playable source found" });
+    } catch (error: any) {
+      console.error("[playlist/extend] error:", error.message);
+      res.status(500).json({ error: "Failed to extend playlist", message: error.message });
+    }
+  });
+
+  // ==================== Quick Prompts Generation ====================
+
+  app.post("/api/quick-prompts", async (req, res) => {
+    try {
+      const { weekday, weatherCondition, temperature, stationName, stationMood } = req.body || {};
+
+      const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+      const dayName = dayNames[weekday] || "";
+      const isWeekend = weekday === 0 || weekday === 6;
+      const dayVibe = isWeekend
+        ? "weekend — people are relaxing, going out, having fun, celebrating"
+        : "workday — people are working, studying, commuting, needing focus or wind-down comfort";
+
+      const weatherVibe = (() => {
+        const c = (weatherCondition || "").toLowerCase();
+        if (c.includes("clear") || c.includes("sun")) return "sunny and bright, energetic, outdoor vibes";
+        if (c.includes("cloud")) return "overcast and grey, mellow, introspective, cozy indoor";
+        if (c.includes("rain") || c.includes("drizzle") || c.includes("shower")) return "rainy and wet, cozy, warm, stay-inside comfort";
+        if (c.includes("fog")) return "foggy and mysterious, dreamy, hazy, ambient";
+        if (c.includes("snow")) return "snowy and cold, magical, serene, quiet winter wonderland";
+        if (c.includes("storm")) return "stormy and dramatic, powerful, shelter-from-the-storm";
+        return "neutral weather";
+      })();
+
+      const weatherLine = weatherCondition
+        ? `Current weather: ${weatherCondition}${temperature != null ? `, ${temperature}°C` : ""} — ${weatherVibe}.`
+        : "";
+
+      const systemPrompt = `You are DJ Claudio on Phantom FM. Generate 5 voicemail prompt suggestions that real listeners might send to request AI-curated playlists. Each prompt MUST be written as a first-person listener request (like a text message to the radio station). The prompts should feel authentic, diverse, and match the current real-world context. Output strictly valid JSON.`;
+
+      const userPrompt = `Real-world context:
+- Today is ${dayName}. It's a ${dayVibe}.
+${weatherLine ? `- ${weatherLine}` : ""}
+- Current station: ${stationName || "Phantom FM"} (${stationMood || "On Air"})
+
+Generate exactly 5 voicemail quick-prompt suggestions. Each prompt:
+1. Must be 10-25 English words — short enough to scan quickly, long enough to be specific.
+2. Written as a first-person listener request (e.g. "Play some...", "I need...", "Give me...").
+3. Each reflects a DIFFERENT mood/activity that fits today's day-type + weather.
+4. Include 1-2 relevant emojis at the end of each prompt.
+5. Sound like a real person typing on their phone — casual, natural, sometimes with abbreviations.
+
+Output strictly valid JSON:
+{
+  "prompts": ["prompt 1", "prompt 2", "prompt 3", "prompt 4", "prompt 5"]
+}`;
+
+      const ds = getDeepSeekClient();
+      const completion = await ds.chat.completions.create({
+        model: "deepseek-chat",
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+        temperature: 0.85,
+      });
+
+      const raw = completion.choices?.[0]?.message?.content?.trim() || "";
+      const jsonMatch = raw.match(/\{[\s\S]*\}/);
+      const data = jsonMatch ? JSON.parse(jsonMatch[0]) : {};
+      const prompts: string[] = data.prompts || [];
+
+      console.log(`[quick-prompts] generated ${prompts.length} prompts`);
+      res.json({ prompts: prompts.slice(0, 5) });
+    } catch (error: any) {
+      console.error("[quick-prompts] error:", error.message);
+      // Fallback: return generic prompts so the UI is never empty
+      res.json({
+        prompts: [
+          "Play some cozy lo-fi beats — perfect for studying 📚",
+          "Give me high-energy bangers to lift my mood! 💪",
+          "Something relaxing and chill for a quiet evening 🌙",
+          "I need focus music for deep work — no lyrics 🧠",
+          "Cheer me up with bright, happy pop songs! ☀️",
+        ],
       });
     }
   });
@@ -626,9 +841,9 @@ Return the result as a JSON array of message objects. Each object must have:
 
 IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
 
-      const moonshot = getMoonshotClient();
-      const completion = await moonshot.chat.completions.create({
-        model: "moonshot-v1-8k",
+      const ds = getDeepSeekClient();
+      const completion = await ds.chat.completions.create({
+        model: "deepseek-chat",
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
@@ -666,6 +881,11 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
     const cookie = getActiveCookie();
     const hasCookie = !!(cookie && cookie.includes("MUSIC_U"));
     res.json({ hasCookie });
+  });
+
+  // Health check endpoint for cloud platform probes
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok", uptime: process.uptime() });
   });
 
   // Serve QR login page (regenerate fresh QR on each load)
@@ -815,7 +1035,7 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
     console.log("[server] No Netease cookie — anonymous mode. Will attempt QR login.");
   }
 
-  app.listen(PORT, "0.0.0.0", () => {
+  const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`\n  🎵 Phantom FM Server → http://localhost:${PORT}\n`);
 
     // Async: attempt QR login if no cookie is available (non-blocking)
@@ -832,6 +1052,18 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
       });
     }
   });
+
+  // Graceful shutdown for cloud container signals
+  const shutdown = (signal: string) => {
+    console.log(`[server] Received ${signal}, shutting down...`);
+    server.close(() => {
+      console.log("[server] HTTP server closed");
+      process.exit(0);
+    });
+    setTimeout(() => process.exit(1), 10000);
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 }
 
 startServer();

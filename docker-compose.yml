@@ -1,0 +1,20 @@
+services:
+  phantom-fm:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - NODE_ENV=production
+      - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
+      - VOLCENGINE_TTS_API_KEY=${VOLCENGINE_TTS_API_KEY}
+      - VOLCENGINE_TTS_RESOURCE_ID=${VOLCENGINE_TTS_RESOURCE_ID}
+      - VOLCENGINE_TTS_VOICE_TYPE=${VOLCENGINE_TTS_VOICE_TYPE}
+      - NETEASE_COOKIE=${NETEASE_COOKIE:-}
+    volumes:
+      - phantom-tts-cache:/app/cache/tts
+      - phantom-netease-data:/app/data/netease
+    restart: unless-stopped
+
+volumes:
+  phantom-tts-cache:
+  phantom-netease-data:
