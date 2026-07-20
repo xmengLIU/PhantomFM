@@ -36,3 +36,4 @@ cache/
 
 # Netease session data (cookies, QR codes)
 data/netease/
+data/

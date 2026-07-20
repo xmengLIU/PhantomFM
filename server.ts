@@ -8,6 +8,8 @@ import { synthesize, getTtsFilePath } from "./lib/tts";
 import { searchNetease, getNeteaseUrl } from "./lib/netease";
 import { getStreamUrl } from "./lib/music";
 import { bootstrapNeteaseLogin, resolveCookie, setActiveCookie, getActiveCookie } from "./lib/netease-session";
+import { searchQQ, getQQUrl } from "./lib/qq";
+import { bootstrapQQLogin, resolveCookie as resolveQQCookie, setActiveCookie as setActiveQQCookie, getActiveCookie as getActiveQQCookie } from "./lib/qq-session";
 
 dotenv.config();
 
@@ -232,7 +234,41 @@ You MUST output strictly valid JSON with exactly these fields:
     }
   });
 
-  // ==================== Audio Proxy (Netease only, real-time) ====================
+  // ==================== QQ Music Routes ====================
+
+  app.get("/api/qq/search", async (req, res) => {
+    const query = req.query.q as string;
+    const limit = Math.min(parseInt(req.query.limit as string) || 5, 20);
+    if (!query?.trim()) {
+      return res.status(400).json({ error: "Query parameter 'q' is required" });
+    }
+    try {
+      const tracks = await searchQQ(query.trim(), limit);
+      res.json({ tracks });
+    } catch (err: any) {
+      console.error("[qq/search] error:", err.message);
+      res.status(500).json({ error: "Search failed", message: err.message });
+    }
+  });
+
+  app.get("/api/qq/url", async (req, res) => {
+    const songmid = req.query.songmid as string;
+    if (!songmid?.trim()) {
+      return res.status(400).json({ error: "Query parameter 'songmid' is required" });
+    }
+    try {
+      const url = await getQQUrl(songmid.trim());
+      if (!url) {
+        return res.status(404).json({ error: "URL not available for this song" });
+      }
+      res.json({ songmid, url });
+    } catch (err: any) {
+      console.error("[qq/url] error:", err.message);
+      res.status(500).json({ error: "URL fetch failed", message: err.message });
+    }
+  });
+
+  // ==================== Audio Proxy (Netease → QQ Music → yt-dlp) ====================
 
   async function streamAudioFromUrl(url: string, res: express.Response): Promise<boolean> {
     try {
@@ -281,8 +317,8 @@ You MUST output strictly valid JSON with exactly these fields:
       console.log(`[proxy/audio] resolving: "${query}"`);
 
       // 1. Try Netease first
-      const tracks = await searchNetease(query, 5);
-      for (const track of tracks) {
+      const neteaseTracks = await searchNetease(query, 5);
+      for (const track of neteaseTracks) {
         const url = await getNeteaseUrl(track.id);
         if (url) {
           console.log(`[proxy/audio] Netease hit: "${track.name}"`);
@@ -292,8 +328,21 @@ You MUST output strictly valid JSON with exactly these fields:
         }
       }
 
-      // 2. Fallback: yt-dlp real-time (get fresh URL + stream immediately)
-      console.log(`[proxy/audio] Netease miss, trying yt-dlp: "${query}"`);
+      // 2. Fallback: QQ Music
+      console.log(`[proxy/audio] Netease miss, trying QQ Music: "${query}"`);
+      const qqTracks = await searchQQ(query, 5);
+      for (const track of qqTracks) {
+        const url = await getQQUrl(track.songmid);
+        if (url) {
+          console.log(`[proxy/audio] QQ Music hit: "${track.name}"`);
+          const ok = await streamAudioFromUrl(url, res);
+          if (ok) return;
+          console.log(`[proxy/audio] QQ stream failed, trying next...`);
+        }
+      }
+
+      // 3. Fallback: yt-dlp real-time (get fresh URL + stream immediately)
+      console.log(`[proxy/audio] QQ miss, trying yt-dlp: "${query}"`);
       const ytUrl = await getStreamUrl(query);
       if (ytUrl) {
         console.log(`[proxy/audio] YouTube hit, streaming...`);
@@ -876,11 +925,13 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
 
   // ==================== Landing Page & Netease Login ====================
 
-  // Check cookie status for landing page
+  // Check cookie status for landing page (both Netease and QQ)
   app.get("/check-cookie", (_req, res) => {
-    const cookie = getActiveCookie();
-    const hasCookie = !!(cookie && cookie.includes("MUSIC_U"));
-    res.json({ hasCookie });
+    const neteaseCookie = getActiveCookie();
+    const qqCookie = getActiveQQCookie();
+    const hasNetease = !!(neteaseCookie && neteaseCookie.includes("MUSIC_U"));
+    const hasQQ = !!(qqCookie && /uin=|qqmusic_key=/.test(qqCookie));
+    res.json({ hasCookie: hasNetease || hasQQ, hasNetease, hasQQ });
   });
 
   // Health check endpoint for cloud platform probes
@@ -991,6 +1042,109 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
     }
   });
 
+  // ── QQ Music Login ──────────────────────────────────────────────────
+
+  // Serve QQ Music QR login page (regenerate fresh QR on each load)
+  app.get("/qq-login", async (_req, res) => {
+    try {
+      const { getQQLoginQr } = await import("@sansenjian/qq-music-api/sdk");
+      const qrRes = await getQQLoginQr();
+      const body = qrRes.body as any;
+      const qrImg = body.img || "";
+      const ptqrtoken = body.ptqrtoken;
+      const qrsig = body.qrsig;
+
+      if (!ptqrtoken || !qrsig) {
+        return res.status(500).send("<h1>QQ Login error</h1><p>Failed to get QR token</p><a href='/'>← Back</a>");
+      }
+
+      const html = `<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1.0"><title>Phantom FM — QQ 音乐登录</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#1a1a1a;color:#e0e0e0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:2rem}
+  .card{background:#242424;border-radius:16px;padding:3rem 2rem;max-width:420px;width:100%;box-shadow:0 8px 32px rgba(0,0,0,.4)}
+  h1{font-size:1.6rem;margin-bottom:.5rem;color:#fff}
+  p.sub{color:#aaa;font-size:.9rem;margin-bottom:1.5rem}
+  .qr-wrap{display:inline-block;padding:12px;background:#fff;border-radius:12px;margin-bottom:1.2rem}
+  .qr-wrap img{width:220px;height:220px;display:block}
+  #status{margin-top:1rem;font-size:.85rem;color:#aaa;min-height:1.5em}
+  a.back{color:#ccc;margin-top:1.5rem;font-size:.85rem;text-decoration:none;display:inline-block}
+  a.back:hover{color:#31c27c}
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>🎵 QQ 音乐登录</h1>
+  <p class="sub">请使用 <strong>QQ 音乐 App</strong> 或 <strong>手机 QQ</strong> 扫描二维码</p>
+  <div class="qr-wrap"><img src="${qrImg}" alt="QQ QR Login"></div>
+  <p id="status">⏳ 等待扫码…</p>
+  <a class="back" href="/">← 返回首页</a>
+</div>
+<script>
+  const ptqrtoken = ${JSON.stringify(String(ptqrtoken))};
+  const qrsig = ${JSON.stringify(qrsig)};
+  async function poll() {
+    try {
+      const r = await fetch("/api/qq/qr-check?ptqrtoken=" + encodeURIComponent(ptqrtoken) + "&qrsig=" + encodeURIComponent(qrsig));
+      const data = await r.json();
+      if (data.isOk) {
+        document.getElementById("status").textContent = "✅ 登录成功！即将跳转…";
+        document.getElementById("status").style.color = "#31c27c";
+        setTimeout(() => { window.location.href = "/app"; }, 1000);
+        return;
+      }
+      const msg = data.message || "";
+      if (msg.includes("过期") || msg.includes("expired")) {
+        document.getElementById("status").textContent = "❌ 二维码已过期，请刷新页面";
+        document.getElementById("status").style.color = "#cf6f6f";
+        return;
+      }
+      if (msg.includes("授权") || msg.includes("确认") || msg.includes("scanned")) {
+        document.getElementById("status").textContent = "📱 已扫码，请在手机上确认授权…";
+        document.getElementById("status").style.color = "#ffd700";
+      }
+    } catch(e) {}
+    setTimeout(poll, 2000);
+  }
+  poll();
+</script>
+</body></html>`;
+      res.type("html").send(html);
+    } catch (err: any) {
+      res.status(500).send(`<h1>QQ login failed</h1><p>${err.message}</p><a href="/">← Back</a>`);
+    }
+  });
+
+  // QQ QR poll endpoint (called by QQ login page JS)
+  app.get("/api/qq/qr-check", async (req, res) => {
+    try {
+      const ptqrtoken = req.query.ptqrtoken as string;
+      const qrsig = req.query.qrsig as string;
+      if (!ptqrtoken || !qrsig) return res.status(400).json({ error: "ptqrtoken and qrsig required" });
+
+      const { checkQQLoginQr } = await import("@sansenjian/qq-music-api/sdk");
+      const result = await checkQQLoginQr({ ptqrtoken, qrsig });
+      const body = result.body as any;
+      const isOk = body.isOk === true;
+
+      if (isOk && body.cookie) {
+        const DATA_DIR = path.join(process.cwd(), "data", "qq");
+        const LOCAL_CONFIG = path.join(DATA_DIR, "local.config.json");
+        fs.mkdirSync(DATA_DIR, { recursive: true });
+        let prev = {};
+        try { prev = JSON.parse(fs.readFileSync(LOCAL_CONFIG, "utf8")); } catch (_) {}
+        fs.writeFileSync(LOCAL_CONFIG, JSON.stringify({ ...prev, cookie: body.cookie, source: "qr-login", updatedAt: new Date().toISOString() }, null, 2));
+        setActiveQQCookie(body.cookie);
+      }
+
+      res.json({ isOk, message: body.message || "", cookie: body.cookie || "" });
+    } catch (err: any) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
   // Serve landing page at / (dev: public/, prod: dist/)
   app.get("/", (_req, res) => {
     const landingPath = path.join(process.cwd(),
@@ -1026,7 +1180,7 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
     });
   }
 
-  // Resolve Netease cookie synchronously (env var or saved config) before starting
+  // Resolve Netease & QQ cookies synchronously (env var or saved config) before starting
   const resolvedCookie = resolveCookie();
   if (resolvedCookie.cookie) {
     setActiveCookie(resolvedCookie.cookie);
@@ -1035,20 +1189,42 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
     console.log("[server] No Netease cookie — anonymous mode. Will attempt QR login.");
   }
 
+  const resolvedQQCookie = resolveQQCookie();
+  if (resolvedQQCookie.cookie) {
+    setActiveQQCookie(resolvedQQCookie.cookie);
+    console.log(`[server] QQ Music cookie loaded (source: ${resolvedQQCookie.source})`);
+  } else {
+    console.log("[server] No QQ Music cookie — anonymous mode. Will attempt QR login.");
+  }
+
   const server = app.listen(PORT, "0.0.0.0", () => {
     console.log(`\n  🎵 Phantom FM Server → http://localhost:${PORT}\n`);
 
-    // Async: attempt QR login if no cookie is available (non-blocking)
+    // Async: attempt Netease QR login if no cookie is available (non-blocking)
     if (!resolvedCookie.cookie) {
       bootstrapNeteaseLogin().then((result) => {
         if (result.ok) {
           setActiveCookie(resolveCookie().cookie);
           console.log(`[server] ✅ Netease login OK (source: ${result.source}, user: ${result.userId})`);
         } else {
-          console.warn("[server] ⚠️ Netease anonymous mode — some songs may use YouTube fallback.");
+          console.warn("[server] ⚠️ Netease anonymous mode — some songs may use QQ Music / YouTube fallback.");
         }
       }).catch((err) => {
-        console.warn("[server] QR login error:", err.message);
+        console.warn("[server] Netease QR login error:", err.message);
+      });
+    }
+
+    // Async: attempt QQ Music QR login if no cookie is available (non-blocking)
+    if (!resolvedQQCookie.cookie) {
+      bootstrapQQLogin().then((result) => {
+        if (result.ok) {
+          setActiveQQCookie(resolveQQCookie().cookie);
+          console.log(`[server] ✅ QQ Music login OK (source: ${result.source})`);
+        } else {
+          console.warn("[server] ⚠️ QQ Music anonymous mode — some songs may use Netease / YouTube fallback.");
+        }
+      }).catch((err) => {
+        console.warn("[server] QQ Music QR login error:", err.message);
       });
     }
   });

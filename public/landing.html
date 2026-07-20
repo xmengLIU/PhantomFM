@@ -210,21 +210,31 @@
     <span class="dot"></span>
     <span id="cookieText"></span>
   </div>
+  <div id="qqBadge" class="cookie-status" style="display:none;">
+    <span class="dot"></span>
+    <span id="qqText"></span>
+  </div>
 
   <div class="buttons">
-    <a id="btnLogin" class="btn btn-primary" href="/login">
+    <a id="btnNetease" class="btn btn-primary" href="/login">
       🎵 登录网易云音乐
       <span style="font-weight:400;font-size:0.75rem;opacity:0.8;">解锁完整曲库 · VIP 会员音质</span>
     </a>
     <span class="btn-hint">登录后可播放网易云会员歌曲，无损音质</span>
 
+    <a id="btnQQ" class="btn btn-primary" href="/qq-login" style="background:#31c27c;box-shadow:0 4px 20px rgba(49,194,124,0.3);">
+      🎶 登录 QQ 音乐
+      <span style="font-weight:400;font-size:0.75rem;opacity:0.8;">解锁完整曲库 · 多音质选择</span>
+    </a>
+    <span class="btn-hint">登录后可播放 QQ 音乐歌曲，支持 320kbps</span>
+
     <div class="divider">or</div>
 
     <a id="btnSkip" class="btn btn-secondary" href="/app">
       🎧 直接打开 Phantom FM
-      <span style="font-weight:400;font-size:0.75rem;opacity:0.6;">YouTube 降级方案也能播</span>
+      <span style="font-weight:400;font-size:0.75rem;opacity:0.6;">无需登录，多重降级方案也能播</span>
     </a>
-    <span class="btn-hint">无需登录，使用 YouTube 作为音频源</span>
+    <span class="btn-hint">无需登录，依次尝试网易云 → QQ 音乐 → YouTube</span>
   </div>
 </div>
 
@@ -233,22 +243,43 @@
 </div>
 
 <script>
-  // Check cookie status
+  // Check cookie status for both Netease and QQ
   fetch('/check-cookie')
     .then(r => r.json())
     .then(data => {
-      const badge = document.getElementById('cookieBadge');
-      const text = document.getElementById('cookieText');
-      if (data.hasCookie) {
-        badge.className = 'cookie-status';
-        text.textContent = '✅ 已登录网易云 · VIP 会员音质可用';
+      // Netease badge
+      const neteaseBadge = document.getElementById('cookieBadge');
+      const neteaseText = document.getElementById('cookieText');
+      if (data.hasNetease) {
+        neteaseBadge.className = 'cookie-status';
+        neteaseText.textContent = '✅ 网易云已登录 · VIP 会员音质可用';
       } else {
-        badge.className = 'cookie-status logged-out';
-        text.textContent = '⚠ 未登录 · 部分歌曲将使用 YouTube 降级';
+        neteaseBadge.className = 'cookie-status logged-out';
+        neteaseText.textContent = '⚠ 网易云未登录 · 将尝试 QQ / YouTube 降级';
       }
-      badge.style.display = 'inline-flex';
+      neteaseBadge.style.display = 'inline-flex';
+
+      // QQ badge
+      const qqBadge = document.getElementById('qqBadge');
+      const qqText = document.getElementById('qqText');
+      if (data.hasQQ) {
+        qqBadge.className = 'cookie-status';
+        qqBadge.style.background = '#1f3a2a';
+        qqBadge.style.borderColor = '#2d5a3a';
+        qqBadge.style.color = '#6fcf9f';
+        qqText.textContent = '✅ QQ 音乐已登录 · 多音质可用';
+      } else {
+        qqBadge.className = 'cookie-status logged-out';
+        qqText.textContent = '⚠ QQ 音乐未登录 · 将尝试网易云 / YouTube 降级';
+      }
+      qqBadge.style.display = 'inline-flex';
     })
     .catch(() => {});
+
+  // QQ btn hover
+  const btnQQ = document.getElementById('btnQQ');
+  btnQQ.addEventListener('mouseenter', () => { btnQQ.style.background = '#3ddc84'; });
+  btnQQ.addEventListener('mouseleave', () => { btnQQ.style.background = '#31c27c'; });
 </script>
 
 </body>
