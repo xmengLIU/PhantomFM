@@ -20,19 +20,24 @@ export async function searchQQ(
   limit = 5
 ): Promise<QQTrack[]> {
   const cookie = getCookieParam();
-  const res = await search({ key: query, limit });
-  const data = (res.body as any)?.response?.data;
-  const songs = data?.song?.list || [];
-  return songs.map((s: any) => ({
-    songmid: s.songmid || s.media_mid || "",
-    name: s.songname || s.name || "",
-    artist: Array.isArray(s.singer)
-      ? s.singer.map((sg: any) => sg.name).join(", ")
-      : "",
-    album: s.albumname || s.album || "",
-    duration: s.interval || 0, // seconds
-    albummid: s.albummid || "",
-  }));
+  try {
+    const res = await search({ key: query, limit });
+    const data = (res.body as any)?.response?.data;
+    const songs = data?.song?.list || [];
+    return songs.map((s: any) => ({
+      songmid: s.songmid || s.media_mid || "",
+      name: s.songname || s.name || "",
+      artist: Array.isArray(s.singer)
+        ? s.singer.map((sg: any) => sg.name).join(", ")
+        : "",
+      album: s.albumname || s.album || "",
+      duration: s.interval || 0, // seconds
+      albummid: s.albummid || "",
+    }));
+  } catch (err: any) {
+    console.warn(`[qq] Search error: ${err.message || err.status || err} for "${query}"`);
+    return [];
+  }
 }
 
 /**
@@ -45,8 +50,8 @@ export async function getQQUrl(
 ): Promise<string | null> {
   const effectiveCookie = cookie || getCookieParam() || "";
 
-  // Try multiple quality levels: 320k → 192k → 128k → standard
-  const qualities = ["320", "192", "128", "standard"] as const;
+  // Only try top 2 quality levels to avoid rate limiting
+  const qualities = ["320", "192"] as const;
   for (const quality of qualities) {
     try {
       const res = await getMusicPlay({
@@ -60,8 +65,9 @@ export async function getQQUrl(
         console.log(`[qq] getMusicPlay hit (quality=${quality}): songmid=${songmid}`);
         return url;
       }
-    } catch {
-      // try next quality
+    } catch (err: any) {
+      console.warn(`[qq] getMusicPlay error (quality=${quality}): ${err.message || err.status || err}`);
+      // try next quality unless rate limited
     }
   }
 

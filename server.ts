@@ -212,8 +212,8 @@ You MUST output strictly valid JSON with exactly these fields:
       const tracks = await searchNetease(query.trim(), limit);
       res.json({ tracks });
     } catch (err: any) {
-      console.error("[netease/search] error:", err.message);
-      res.status(500).json({ error: "Search failed", message: err.message });
+      console.error("[netease/search] error:", err.message || err.body || err);
+      res.status(500).json({ error: "Search failed", message: err.message || String(err.body || "") });
     }
   });
 
@@ -270,13 +270,19 @@ You MUST output strictly valid JSON with exactly these fields:
 
   // ==================== Audio Proxy (Netease → QQ Music → yt-dlp) ====================
 
+  // Rate-limit cooldown: skip Netease for a while after a 405
+  let neteaseRateLimitedUntil = 0;
+
   async function streamAudioFromUrl(url: string, res: express.Response): Promise<boolean> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000); // 12s timeout per URL
     try {
       const response = await fetch(url, {
         headers: {
           "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
           "Accept": "*/*",
         },
+        signal: controller.signal,
       });
 
       if (!response.ok) return false;
@@ -301,8 +307,13 @@ You MUST output strictly valid JSON with exactly these fields:
         res.send(Buffer.from(buffer));
       }
       return true;
-    } catch {
+    } catch (err: any) {
+      if (err.name === "AbortError") {
+        console.log(`[proxy/audio] stream timeout after 8s`);
+      }
       return false;
+    } finally {
+      clearTimeout(timeout);
     }
   }
 
@@ -316,21 +327,32 @@ You MUST output strictly valid JSON with exactly these fields:
     try {
       console.log(`[proxy/audio] resolving: "${query}"`);
 
-      // 1. Try Netease first
-      const neteaseTracks = await searchNetease(query, 5);
-      for (const track of neteaseTracks) {
-        const url = await getNeteaseUrl(track.id);
-        if (url) {
-          console.log(`[proxy/audio] Netease hit: "${track.name}"`);
-          const ok = await streamAudioFromUrl(url, res);
-          if (ok) return;
-          console.log(`[proxy/audio] Netease stream failed, trying next...`);
+      // 1. Try Netease first (skip if recently rate-limited)
+      if (Date.now() > neteaseRateLimitedUntil) {
+        const neteaseTracks = await searchNetease(query, 2);
+        if (neteaseTracks.length > 0) {
+          for (const track of neteaseTracks) {
+            const url = await getNeteaseUrl(track.id);
+            if (url) {
+              console.log(`[proxy/audio] Netease hit: "${track.name}"`);
+              const ok = await streamAudioFromUrl(url, res);
+              if (ok) return;
+              console.log(`[proxy/audio] Netease stream failed, trying next...`);
+            }
+          }
+        } else {
+          // No results — likely rate-limited, set cooldown
+          neteaseRateLimitedUntil = Date.now() + 30000;
+          console.log(`[proxy/audio] Netease empty — cooling down for 30s`);
         }
+      } else {
+        console.log(`[proxy/audio] Netease skipped (rate-limit cooldown ${Math.ceil((neteaseRateLimitedUntil - Date.now())/1000)}s remaining)`);
       }
 
-      // 2. Fallback: QQ Music
+      // 2. Fallback: QQ Music (limit: 2 results)
+      await new Promise(r => setTimeout(r, 500)); // small delay to avoid rate limiting
       console.log(`[proxy/audio] Netease miss, trying QQ Music: "${query}"`);
-      const qqTracks = await searchQQ(query, 5);
+      const qqTracks = await searchQQ(query, 2);
       for (const track of qqTracks) {
         const url = await getQQUrl(track.songmid);
         if (url) {

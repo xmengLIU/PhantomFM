@@ -20,17 +20,28 @@ export async function searchNetease(
   limit = 5
 ): Promise<NeteaseTrack[]> {
   const cookieOpt = getCookieParam();
-  const res = await Ncm.search({ keywords: query, limit, type: 1, ...cookieOpt });
-  const body = res.body as any;
-  const songs = body?.result?.songs || [];
-  return songs.map((s: any) => ({
-    id: s.id,
-    name: s.name,
-    artist: s.artists?.map((a: any) => a.name).join(", ") || "",
-    album: s.album?.name || "",
-    duration: s.duration || 0,
-    picUrl: s.album?.picUrl || "",
-  }));
+  try {
+    const res = await Ncm.search({ keywords: query, limit, type: 1, ...cookieOpt });
+    const body = res.body as any;
+    const songs = body?.result?.songs || [];
+    return songs.map((s: any) => ({
+      id: s.id,
+      name: s.name,
+      artist: s.artists?.map((a: any) => a.name).join(", ") || "",
+      album: s.album?.name || "",
+      duration: s.duration || 0,
+      picUrl: s.album?.picUrl || "",
+    }));
+  } catch (err: any) {
+    // Rate limiting or API error — return empty, let caller fall through to QQ/YouTube
+    const code = err.status || err.body?.code;
+    if (code === 405) {
+      console.warn(`[netease] Rate limited (405), returning empty results`);
+    } else {
+      console.warn(`[netease] Search error (${code || err.message}): ${query}`);
+    }
+    return [];
+  }
 }
 
 export async function getNeteaseUrl(
@@ -40,20 +51,23 @@ export async function getNeteaseUrl(
   const cookieOpt = getCookieParam();
 
   // Strategy 1: song_url_v1 with level (best for VIP members)
-  // level: lossless > exhigh > hires > standard
-  // This API properly leverages Netease VIP membership
-  const levels = ["lossless", "exhigh", "hires", "standard"] as const;
+  // Only try top 2 quality levels to avoid rate limiting
+  const levels = ["lossless", "exhigh"] as const;
   for (const level of levels) {
     try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const res = await Ncm.song_url_v1({ id, level: level as any, ...cookieOpt });
       const data = (res.body as any)?.data?.[0];
       if (data?.url) {
         console.log(`[netease] song_url_v1 hit (level=${level}): id=${id}`);
         return data.url;
       }
-    } catch {
-      // try next level
+    } catch (err: any) {
+      const code = err.status || err.body?.code;
+      if (code === 405) {
+        console.warn(`[netease] Rate limited (405) on song_url_v1, stopping`);
+        return null; // stop immediately on rate limit
+      }
+      // Other errors: try next level
     }
   }
 
@@ -65,7 +79,11 @@ export async function getNeteaseUrl(
       console.log(`[netease] song_url hit (br=${br}): id=${id}`);
       return data.url;
     }
-  } catch {
+  } catch (err: any) {
+    const code = err.status || err.body?.code;
+    if (code === 405) {
+      console.warn(`[netease] Rate limited (405) on song_url`);
+    }
     // fall through
   }
 
