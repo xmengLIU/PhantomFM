@@ -4,112 +4,71 @@
 >
 > An immersive AI-powered internet radio station — with a living AI DJ, virtual audience, and retro Braun-design aesthetic.
 
-Phantom FM is a full-stack web radio experience. Tune into one of four distinct stations, listen to real music streamed from Netease Cloud Music (with YouTube fallback), and hear AI DJ Claudio introduce every song in character. A simulated audience chatroom makes the station feel alive — 26 AI-powered virtual personas react to the music and chat with you in real time.
-
-**GitHub:** https://github.com/xmengLIU/PhantomFM
-
----
-
-## 🚪 启动流程 | Startup Flow
-
-打开 `http://localhost:3000` 后，首先看到的是一个**启动选择页**：
-
-```
-┌──────────────────────────────────────┐
-│          PHANTOM FM                  │
-│   你的 AI 私人电台                    │
-│                                      │
-│  ✅ 已登录网易云 / ⚠ 未登录          │
-│                                      │
-│  [🎵 登录网易云音乐]                  │
-│  解锁完整曲库 · VIP 会员无损音质      │
-│              ── or ──                │
-│  [🎧 直接打开 Phantom FM]            │
-│  YouTube 降级方案也能播              │
-└──────────────────────────────────────┘
-```
-
-| 路由 | 页面 | 说明 |
-|------|------|------|
-| `/` | 启动选择页 | 自动检测网易云登录状态；选择登录或直接进入 |
-| `/login` | QR 码扫码页 | 实时生成 QR 码，浏览器端自动轮询，扫码后自动跳转 |
-| `/app` | Phantom FM 主应用 | 完整的 AI 电台体验 |
-| `/check-cookie` | API | 返回 `{ hasCookie: true/false }` 供前端判断 |
+**GitHub:** [https://github.com/xmengLIU/PhantomFM](https://github.com/xmengLIU/PhantomFM)
 
 ---
 
 ## ✨ 功能 | Features
 
-### 📻 四大主题电台 | Four Themed Radio Stations
+### 📻 四大主题电台 | Four Themed Stations
 
 | 频率 | 名称 | 风格 | 氛围 |
 |------|------|------|------|
-| **88.1** | Cozy Jazz Cafe | 温暖爵士 | 咖啡、雨声、旧书、经典萨克斯 |
-| **94.5** | Neon Grid Synthwave | 合成波 | 霓虹、悬浮车、赛博朋克 2099 |
+| **88.1** | Cozy Jazz Cafe | 温暖爵士 | 咖啡、雨声、经典萨克斯 |
+| **94.5** | Neon Grid Synthwave | 合成波 | 霓虹灯、赛博朋克 2099 |
 | **98.1** | Metro Pop Energy | 流行能量 | 舞曲、K-pop、榜单热门 |
-| **107.7** | Lo-Fi Study Haven | 低传真自习 | 学习节拍、指弹吉他、ASMR 放松 |
-
-每个电台 **10 首歌曲**，共 40 首，通过 `/api/proxy/audio` 实时流式播放。
+| **107.7** | Lo-Fi Study Haven | 低传真自习 | 学习节拍、放松 ASMR |
 
 ### 🎙️ AI DJ Claudio
-- **Moonshot API** (`moonshot-v1-8k`) 实时生成 DJ 串词
-- 每首歌之间自动触发过渡：音乐淡出 → DJ 开口 → 介绍下一首 → 音乐淡入
-- **Volcengine TTS**（字节跳动）语音合成，三款可选音色：
-  - **Nadia** — 女声 · 感性
-  - **Tim** — 男声 · 深沉
-  - **Dacey** — 女声 · 温暖
-- 每个电台 DJ 有独立人格（深沉男中音 / 赛博机械嗓 / 高能快嘴 / 柔软耳语）
-- 中英双语能力，打字机效果字幕同步
+- **DeepSeek API** 实时生成 DJ 串词，每首歌曲间自动过渡
+- **Volcengine TTS**（字节跳动）语音合成，2 款可选音色：**Dacey**（女声·温暖）/ **Tim**（男声·深沉）
+- 音乐淡出 → DJ 开口 → 介绍下一首 → 音乐淡入，完整电台过渡体验
+- 打字机效果字幕同步，On-Air / Power 指示灯实时反馈
 
-### 💬 AI 虚拟听众聊天室 | Live AI Chatroom
-- **26 个虚拟听众**（每电台 6 个专属 + 2 个漫游），各有独特人格和说话风格
-- 三种触发模式：
-  - **Seed（种子）** — 切换电台时涌入欢迎消息
-  - **User Message（用户消息）** — 真人发言后 AI 回复
-  - **Ambient（环境）** — 每 18–45 秒自动闲聊，保持聊天室活跃
-- Fallback 兜底消息确保聊天室永不"死寂"
-- 键入指示器（三个橙色弹跳点）
+### 💬 AI 虚拟听众聊天室 | Live Chatroom
+- 26 个 AI 虚拟听众，各有独特人格和说话风格
+- 三种触发模式：**Seed**（切台欢迎） / **User Message**（回复用户） / **Ambient**（定时闲聊）
+- 动态打字指示器，聊天室永不"死寂"
 
-### 📞 实时点歌 & 智能歌单 | Voicemail & Smart Playlist
-- 切换到 **CALL** 标签页，输入点歌留言
-- 点击 **Send Voicemail** → DJ Claudio 实时中断音乐，在广播中念出并回应
-- 点击 **Generate Smart Playlist** → AI 生成 6–8 首专属歌单
-- 每首歌自动验证可播性（网易云优先 → YouTube 降级）
+### 📞 Voicemail & Smart Playlist
+- **Voicemail**：输入留言 → DJ 实时中断音乐，在广播中念出并回应
+- **Smart Playlist**：用自然语言描述心情 → AI 生成专属歌单（真实可播歌曲）
+- 每首歌自动验证可播性，三路音源降级保证可用
 
-### 🎨 Braun 复古工业设计 | Retro Braun Design
-- Dieter Rams 风格：灰色基调 + 信号橙 (#FF5F00) 点缀
-- 动态卡带播放器（播放时转轮旋转，显示歌曲标签）
-- 实时音频可视化（频谱柱状图，按电台切换颜色）
-- 模拟调谐旋钮（滑动调谐，自动吸附电台）
-- STEREO / MUTE 滑动开关
-- 所有按钮点击播放真实鼠标音效
+### 🎨 复古工业设计 | Braun-Inspired UI
+- Dieter Rams 风格：暗黑基调 + 信号橙 (#FF4D00) 点缀
+- **StationDial** — FM 模拟调谐刻度盘，橙色指针动画
+- **CassetteTape** — 动态卡带机，播放时双转轮旋转，歌曲标签实时更新
+- **Visualizer** — 实时音频频谱柱状图，按电台切换配色
+- 所有按钮点击播放真实收音机杂音音效
 
 ---
 
-## 🎵 音乐流媒体管线 | Music Streaming Pipeline
+## 🎵 音乐流媒体管线 | Audio Pipeline
 
 ```
 浏览器请求 → /api/proxy/audio?query=...
                 │
-                ├── 1. song_url_v1（lossless → exhigh → higher → standard）
-                │      └── 需要网易云 Cookie · 完整支持 VIP 会员音质
+                ├── 1. 网易云音乐 (song_url_v1: lossless → exhigh → higher → standard)
+                │      └── 需 Cookie · VIP 无损音质
                 │
-                ├── 2. song_url（经典 API，br=320000）
-                │      └── 兜底方案
+                ├── 2. QQ 音乐 (getMusicPlay)
+                │      └── 需 Cookie · 高音质
                 │
                 └── 3. yt-dlp YouTube 搜索
                        └── 无 Cookie 时的降级方案
 ```
 
-### 网易云鉴权 | Netease Authentication
+### 登录方式 | Authentication
 
-| 方式 | 说明 |
-|------|------|
-| **启动选择页扫码** | 打开 `/` → 点击"登录网易云音乐" → 扫码 → 自动跳转 |
-| **环境变量** | 在 `.env` 中设置 `NETEASE_COOKIE=MUSIC_U=xxx; __csrf=xxx` |
-| **无鉴权模式** | 歌曲通过 YouTube 降级播放（稍慢，但功能完整） |
+| 平台 | 入口 | 说明 |
+|------|------|------|
+| **网易云音乐** | 首页 `[登录网易云音乐]` 或 `/login` | QR 码扫码，扫码后自动跳转 |
+| **QQ 音乐** | 首页 `[登录 QQ 音乐]` 或 `/qq-login` | QR 码扫码，扫码后自动跳转 |
+| **环境变量** | `.env` 中设置 `NETEASE_COOKIE` / `QQ_COOKIE` | 跳过扫码，直接使用 |
+| **无登录** | 首页 `[直接打开 Phantom FM]` 或 `/app` | YouTube 降级播放 |
 
-Cookie 保存到 `data/netease/local.config.json`，下次启动自动复用。
+Cookie 持久化到 `data/netease/local.config.json` 和 `data/qq/local.config.json`。
 
 ---
 
@@ -118,35 +77,36 @@ Cookie 保存到 `data/netease/local.config.json`，下次启动自动复用。
 ```
 ┌──────────────────────────┐     ┌──────────────────────────────────┐
 │   React 19 + Vite        │     │   Express Server (port 3000)      │
-│   Braun Design UI        │◄───►│                                    │
-│                          │     │   GET  /         启动选择页        │
-│   • TapePlayer.tsx       │     │   GET  /login    QR 扫码页         │
-│   • Visualizer.tsx       │     │   GET  /app      主应用            │
-│   • ChatroomTyping.tsx   │     │                                    │
-│   • App.tsx (main)       │     │   POST /api/dj/generate-script     │
-│   • data.ts              │     │   POST /api/tts                    │
-│   • types.ts             │     │   GET  /api/proxy/audio            │
-└──────────────────────────┘     │   POST /api/chatroom/generate      │
-                                 │   POST /api/voicemail              │
-                                 │   POST /api/music/resolve           │
+│   Tailwind CSS v4        │◄───►│                                    │
+│                          │     │   GET  /          首页 (双平台登录) │
+│   • StationDial.tsx      │     │   GET  /login      网易云 QR 扫码   │
+│   • CassetteTape.tsx     │     │   GET  /qq-login   QQ 音乐 QR 扫码 │
+│   • Visualizer.tsx       │     │   GET  /app        主应用 SPA      │
+│   • LoginScreen.tsx      │     │                                    │
+│   • LoginModal.tsx       │     │   POST /api/dj/generate-script     │
+│   • ChatroomTyping.tsx   │     │   POST /api/tts                    │
+│   • App.tsx (main)       │     │   GET  /api/proxy/audio            │
+│   • data.ts              │     │   POST /api/chatroom/generate      │
+│   • types.ts             │     │   POST /api/voicemail              │
+└──────────────────────────┘     │   POST /api/music/resolve           │
+                                 │   POST /api/playlist/extend         │
+                                 │   POST /api/quick-prompts           │
                                  │   GET  /api/netease/*              │
                                  │   GET  /api/netease/qr-check       │
+                                 │   GET  /api/qq/*                   │
+                                 │   GET  /api/qq/qr-check            │
                                  │   GET  /check-cookie               │
+                                 │   GET  /health                     │
                                  └──────────┬─────────────────────────┘
                                             │
-              ┌─────────────────────────────┼─────────────────────────┐
-              │                             │                         │
-        ┌─────▼─────┐    ┌─────────────────▼──────────┐   ┌──────────▼──────────┐
-        │  Moonshot  │    │  Volcengine TTS             │   │  NeteaseCloud       │
-        │  API       │    │  (ByteDance Speech)         │   │  Music API v4.32    │
-        │  DJ + Chat │    │  缓存到 cache/tts/          │   │  song_url_v1        │
-        └───────────┘    └────────────────────────────┘   │  QR 扫码登录         │
-                                                          └──────────┬───────────┘
-                                                                     │
-                                                            ┌────────▼──────────┐
-                                                            │  yt-dlp (YouTube) │
-                                                            │  Python 降级方案   │
-                                                            └───────────────────┘
+              ┌─────────────────────────────┼──────────────────────────────┐
+              │                             │                              │
+        ┌─────▼─────┐    ┌─────────────────▼──────────┐   ┌───────────────▼──────┐
+        │  DeepSeek  │    │  Volcengine TTS             │   │  NeteaseCloudMusic  │
+        │  API       │    │  (ByteDance Speech)         │   │  API v4.32          │
+        │  DJ + Chat │    │  缓存到 cache/tts/          │   │  + QQ Music SDK     │
+        └───────────┘    └────────────────────────────┘   │  + yt-dlp YouTube   │
+                                                          └──────────────────────┘
 ```
 
 ---
@@ -155,35 +115,40 @@ Cookie 保存到 `data/netease/local.config.json`，下次启动自动复用。
 
 ```
 phantom-fm/
-├── server.ts                   # Express 后端 · 全部 API 路由 + 启动页
-├── index.html                  # Vite SPA 入口
+├── server.ts                      # Express 后端 · 全部 API 路由
+├── index.html                     # Vite SPA 入口
 ├── public/
-│   ├── landing.html            # 启动选择页（/）
-│   └── click.mp3               # UI 按钮点击音效
+│   ├── landing.html               # 首页 — 双平台登录 + Cookie 检测
+│   └── click.mp3                  # 收音机杂音按钮音效
 ├── src/
-│   ├── main.tsx                # React 入口
-│   ├── App.tsx                 # 主应用组件
-│   ├── types.ts                # TypeScript 类型定义
-│   ├── data.ts                 # 电台配置、歌曲列表、虚拟用户
-│   ├── index.css               # Tailwind CSS v4 + Braun 风格
+│   ├── main.tsx                   # React 入口
+│   ├── App.tsx                    # 主应用 · 三区对称布局
+│   ├── types.ts                   # TypeScript 类型定义
+│   ├── data.ts                    # 电台配置 · 歌曲 · 26 个虚拟用户
+│   ├── index.css                  # Tailwind CSS v4 · 暗黑 Braun 风格
 │   └── components/
-│       ├── TapePlayer.tsx      # 动态卡带播放器
-│       ├── Visualizer.tsx      # 实时音频可视化
-│       └── ChatroomTyping.tsx  # "正在输入..."指示器
+│       ├── StationDial.tsx        # FM 模拟调谐刻度盘
+│       ├── CassetteTape.tsx       # 动态卡带播放机
+│       ├── Visualizer.tsx         # 实时音频频谱可视化
+│       ├── LoginScreen.tsx        # 登录首页组件
+│       ├── LoginModal.tsx         # 登录弹窗组件
+│       └── ChatroomTyping.tsx     # 聊天室打字指示器
 ├── lib/
-│   ├── netease-session.ts      # Cookie 鉴权 · QR 登录 · 持久化
-│   ├── netease.ts              # 网易云搜索 · song_url_v1 多级解析
-│   ├── music.ts                # yt-dlp YouTube 降级
-│   └── tts.ts                  # 火山引擎 TTS 合成（带缓存）
-├── data/netease/               # Cookie · QR 码（gitignored）
-├── cache/tts/                  # TTS 音频缓存（gitignored）
-├── package.json                # phantom-fm · 依赖与脚本
+│   ├── netease-session.ts         # 网易云 Cookie · QR 登录 · 持久化
+│   ├── netease.ts                 # 网易云搜索 · song_url_v1 多级解析
+│   ├── qq-session.ts              # QQ 音乐 Cookie · QR 登录 · 持久化
+│   ├── qq.ts                      # QQ 音乐搜索 · getMusicPlay 解析
+│   ├── music.ts                   # yt-dlp YouTube 降级方案
+│   └── tts.ts                     # 火山引擎 TTS 合成（带本地缓存）
+├── data/                          # Cookie 持久化（gitignored）
+├── cache/tts/                     # TTS 音频缓存（gitignored）
+├── package.json
 ├── tsconfig.json
 ├── vite.config.ts
+├── Dockerfile
 ├── .env.example
 ├── .gitignore
-├── README.md
-└── INTRODUCTION.md             # 中英双语详细电台介绍
+└── README.md
 ```
 
 ---
@@ -193,12 +158,12 @@ phantom-fm/
 ### 环境要求 | Prerequisites
 
 - **Node.js** ≥ 18
-- **Python** ≥ 3.8（yt-dlp 需要）
-- **Moonshot API Key**（[console.moonshot.cn](https://console.moonshot.cn)）
+- **Python** ≥ 3.8（yt-dlp 降级需要）
+- **DeepSeek API Key**（[platform.deepseek.com](https://platform.deepseek.com)）
 - **Volcengine TTS Key**（[console.volcengine.com](https://console.volcengine.com)）
-- （可选）**网易云音乐** 账号（解锁完整 VIP 曲库）
+- （可选）**网易云音乐 / QQ 音乐** 账号（解锁完整 VIP 曲库）
 
-### 1. 克隆项目并安装依赖 | Clone & Install
+### 1. 克隆并安装 | Clone & Install
 
 ```bash
 git clone https://github.com/xmengLIU/PhantomFM.git
@@ -207,7 +172,7 @@ npm install
 pip install yt-dlp
 ```
 
-### 2. 配置 API 密钥 | Configure API Keys
+### 2. 配置 API 密钥 | Configure
 
 ```bash
 cp .env.example .env
@@ -216,38 +181,30 @@ cp .env.example .env
 编辑 `.env`，填入你的密钥：
 
 ```env
-MOONSHOT_API_KEY=your_moonshot_key_here
+DEEPSEEK_API_KEY=your_deepseek_api_key_here
 VOLCENGINE_TTS_API_KEY=your_volcengine_tts_key_here
 VOLCENGINE_TTS_RESOURCE_ID=volc.service_type.10029
-VOLCENGINE_TTS_VOICE_TYPE=en_female_nadia_tips_emo_v2_mars_bigtts
+VOLCENGINE_TTS_VOICE_TYPE=en_female_dacey_uranus_bigtts
 ```
 
-### 3. 启动服务器 | Start Server
+### 3. 启动 | Start
 
 ```bash
 npm run dev
 ```
 
-看到以下输出表示启动成功：
+看到以下输出表示成功：
 
 ```
 🎵 Phantom FM Server → http://localhost:3000
 ```
 
-### 4. 打开网页 | Open in Browser
-
-在浏览器地址栏输入：
+### 4. 打开浏览器
 
 > **http://localhost:3000**
 
-你会先看到**启动选择页**：
-
-| 选项 | 点击后 |
-|------|--------|
-| **🎵 登录网易云音乐** | 跳转 `/login` → 扫码 → 自动进入主应用 |
-| **🎧 直接打开 Phantom FM** | 跳过登录，进入主应用（YouTube 降级播放） |
-
-> 💡 登录网易云后，VIP 会员歌曲可以无损播放。不登录也能听，只是部分歌曲走 YouTube 降级（稍慢几秒）。
+- 点击 **登录网易云音乐** 或 **登录 QQ 音乐** → QR 扫码 → 自动进入主应用
+- 或点击 **直接打开 Phantom FM** → 跳过登录（YouTube 降级播放）
 
 ---
 
@@ -255,15 +212,18 @@ npm run dev
 
 | 控件 | 功能 |
 |------|------|
-| **Play/Pause** | 播放 / 暂停 |
-| **Skip** | 触发 DJ 过渡 → 下一首 |
-| **Station Presets (1–4)** | 切换电台（模拟调谐动画） |
-| **Mute Toggle** | 静音 / 恢复 |
-| **Volume Slider** | 音量调节 |
-| **STEREO Toggle** | 滑动开关（装饰性） |
-| **DJ Voice Selector** | 切换 DJ 音色 |
-
-所有按钮点击有真实鼠标音效反馈。
+| **Play / Pause / Stop** | 卡带机播放控制 |
+| **Rew / Ffwd / Rec** | 倒带 / 快进 / 录音（显示提示 toast） |
+| **Skip Prev / Skip Next** | 上一首 → DJ 过渡 → 下一首 |
+| **FM Presets (P1–P4)** | 切换四大主题电台 |
+| **DJ Voice Selector** | 切换 DJ 音色 + 音量 |
+| **Mute / Volume** | 静音 + 圆形进度条音量旋钮 |
+| **Mono Toggle** | 单声道 / 立体声切换 |
+| **Bass Boost** | 低频增强开关 |
+| **Weather & Clock** | 实时时钟 + 天气（自动定位 / 手动搜索城市） |
+| **StationDial** | FM 刻度盘点击/拖拽换台 |
+| **Chatroom Tab** | AI 虚拟听众聊天室 |
+| **Voicemail Tab** | 点歌留言 + Smart Playlist 生成 |
 
 ---
 
@@ -271,20 +231,27 @@ npm run dev
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` | `/` | 启动选择页（检测登录状态） |
-| `GET` | `/login` | QR 码扫码登录页（实时生成 + 自动轮询） |
-| `GET` | `/app` | Phantom FM 主应用 |
-| `GET` | `/check-cookie` | 返回 `{ hasCookie }` |
-| `GET` | `/api/netease/qr-check?key=` | QR 登录轮询（扫码后自动保存 Cookie） |
+| `GET` | `/` | 首页 — 双平台登录入口 |
+| `GET` | `/login` | 网易云 QR 码扫码登录 |
+| `GET` | `/qq-login` | QQ 音乐 QR 码扫码登录 |
+| `GET` | `/app` | Phantom FM 主应用 SPA |
+| `GET` | `/check-cookie` | 检查网易云 + QQ 登录状态 |
+| `GET` | `/health` | 健康检查 |
+| `GET` | `/api/netease/qr-check?key=` | 网易云 QR 扫码轮询 |
+| `GET` | `/api/qq/qr-check?key=` | QQ 音乐 QR 扫码轮询 |
+| `GET` | `/api/netease/search?q=` | 搜索网易云曲库 |
+| `GET` | `/api/netease/url?id=` | 获取网易云音频流 URL |
+| `GET` | `/api/qq/search?q=` | 搜索 QQ 音乐曲库 |
+| `GET` | `/api/qq/url?songmid=` | 获取 QQ 音乐播放 URL |
+| `GET` | `/api/proxy/audio?query=` | 流式播放音频（Netease → QQ → YouTube） |
+| `POST` | `/api/music/resolve` | 批量解析歌曲 URL |
+| `POST` | `/api/playlist/extend` | Smart Playlist 续播扩展 |
+| `POST` | `/api/quick-prompts` | 生成 Voicemail 快捷提示词 |
 | `POST` | `/api/dj/generate-script` | 生成 DJ 过渡串词 |
 | `POST` | `/api/tts` | 合成 DJ 语音 |
 | `GET` | `/api/tts/:filename` | 获取缓存的 TTS 音频 |
-| `GET` | `/api/proxy/audio?query=` | 流式播放音频（网易云 → YouTube） |
-| `POST` | `/api/music/resolve` | 批量解析歌曲 URL |
 | `POST` | `/api/chatroom/generate` | 生成 AI 聊天室消息 |
 | `POST` | `/api/voicemail` | 处理点歌留言 + 生成歌单 |
-| `GET` | `/api/netease/search?q=` | 搜索网易云曲库 |
-| `GET` | `/api/netease/url?id=` | 获取网易云音频流 URL |
 
 ---
 
@@ -295,36 +262,29 @@ npm run build   # Vite 前端 + esbuild 后端 → dist/
 npm start       # node dist/server.cjs
 ```
 
+### Docker
+
+```bash
+docker build -t phantom-fm .
+docker run -p 3000:3000 --env-file .env phantom-fm
+```
+
 ---
 
 ## 🛠️ 技术栈 | Tech Stack
 
 | Layer | Technology |
 |-------|-----------|
-| **Frontend** | React 19 · TypeScript · Tailwind CSS v4 |
+| **Frontend** | React 19 · TypeScript · Tailwind CSS v4 · Motion (动画) |
 | **Build** | Vite 6 (dev) · esbuild (prod) |
 | **Backend** | Express 4 · tsx (dev runtime) |
-| **AI DJ & Chat** | Moonshot API (`moonshot-v1-8k`) |
+| **AI DJ & Chat** | DeepSeek API (`deepseek-chat`) |
 | **TTS** | Volcengine (ByteDance) Speech TTS |
-| **Music Source** | NeteaseCloudMusicApi v4.32 (CJS) · yt-dlp |
-| **Music Quality** | `song_url_v1` — lossless / exhigh / higher / standard |
+| **Music Source** | NeteaseCloudMusicApi v4.32 · QQ Music SDK (`@sansenjian/qq-music-api`) · yt-dlp |
+| **Audio Fallback** | 3 级降级: 网易云 → QQ 音乐 → YouTube |
 | **Icons** | Lucide React |
-| **Auth** | 网易云 Cookie · QR 码扫码 · `local.config.json` 持久化 |
-
----
-
-## 🐛 修复记录 | Fixes Applied
-
-1. **Skip 按钮堆叠** — 添加 `isDJOnAir \|\| isGeneratingScript` 守卫
-2. **电台预设闪烁** — `tuningTimeoutRef` + `clearTimeout` 防抖
-3. **Play/Pause 闭包过期** — `isPlaying` → `isPlayingRef.current`
-4. **Smart Playlist 崩溃** — `newSongs` → `playableSongs`
-5. **tuneToStation 自动播放** — 仅当 `isPlayingRef.current` 时触发 DJ 介绍
-6. **Audio src 闪烁** — 条件更新避免不必要重载
-7. **NeteaseCloudMusicApi 导入** — CJS 包，必须 `import Ncm from "NeteaseCloudMusicApi"`
-8. **调谐延迟** — 1400ms → 800ms；DJ 介绍延迟 500ms → 300ms
-9. **VIP 歌曲无法播放** — `song_url` → `song_url_v1`（lossless/exhigh/higher/standard 四级回退）
-10. **启动页缺失** — 新增 `/` 启动选择页 + `/login` QR 扫码页 + `/api/netease/qr-check`
+| **Auth** | 网易云 + QQ 音乐 QR 扫码 · Cookie 持久化 |
+| **Container** | Docker · 健康检查 · 优雅关闭 |
 
 ---
 
