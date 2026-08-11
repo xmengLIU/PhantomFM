@@ -91,7 +91,7 @@ export default function Visualizer({ isPlaying, isDJOnAir, accentColor }: Visual
   }, [isPlaying, isDJOnAir, accentColor]);
 
   return (
-    <div id="retro-visualizer-container" className="w-full h-12 bg-[#E2E2E2] rounded-sm border border-[#CCCCCC] p-1 flex items-center justify-center overflow-hidden shadow-inner">
+    <div id="retro-visualizer-container" className="w-full h-12 bg-[#0A0A0A] rounded-sm border border-[rgba(255,255,255,0.08)] p-1 flex items-center justify-center overflow-hidden shadow-inner">
       <canvas id="visualizer-canvas" ref={canvasRef} className="w-full h-full" />
     </div>
   );

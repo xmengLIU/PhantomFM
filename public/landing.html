@@ -4,242 +4,329 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Phantom FM — Welcome</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,400;1,500&family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400&display=swap" rel="stylesheet">
 <style>
   :root {
-    --orange: #FF5F00;
-    --bg: #1a1a1a;
-    --card: #252525;
-    --text: #e0e0e0;
-    --muted: #888;
+    --bg: #0A0A0A;
+    --panel: #111111;
+    --accent: #FF4D00;
+    --text: #F5F5F0;
+    --muted: #888888;
+    --border: rgba(255, 255, 255, 0.08);
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-family: "Playfair Display", ui-serif, Georgia, serif;
     background: var(--bg);
     color: var(--text);
     min-height: 100vh;
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
     overflow: hidden;
   }
 
-  /* Animated radio wave background */
-  .waves {
-    position: fixed;
-    top: 50%; left: 50%;
-    transform: translate(-50%, -50%);
-    width: 600px; height: 600px;
-    pointer-events: none;
-    opacity: 0.06;
-  }
-  .wave {
-    position: absolute;
-    top: 50%; left: 50%;
-    border: 2px solid var(--orange);
-    border-radius: 50%;
-    transform: translate(-50%, -50%);
-    animation: ripple 4s ease-out infinite;
-  }
-  .wave:nth-child(1) { animation-delay: 0s; }
-  .wave:nth-child(2) { animation-delay: 0.5s; }
-  .wave:nth-child(3) { animation-delay: 1s; }
-  .wave:nth-child(4) { animation-delay: 1.5s; }
-  .wave:nth-child(5) { animation-delay: 2s; }
-  @keyframes ripple {
-    0% { width: 0; height: 0; opacity: 0.6; }
-    100% { width: 600px; height: 600px; opacity: 0; }
-  }
-
-  .container {
-    position: relative;
-    z-index: 10;
-    text-align: center;
-    max-width: 480px;
-    padding: 2rem;
-  }
-
-  .logo {
-    font-size: 3rem;
-    font-weight: 300;
-    letter-spacing: 0.15em;
-    margin-bottom: 0.5rem;
-    color: #fff;
-  }
-  .logo span {
-    color: var(--orange);
-    font-weight: 600;
-  }
-
-  .tagline {
-    font-size: 0.85rem;
-    color: var(--muted);
-    margin-bottom: 2.5rem;
-    line-height: 1.8;
-  }
-  .tagline .cn { display: block; }
-  .tagline .en { display: block; font-size: 0.78rem; opacity: 0.7; }
-
-  .cookie-status {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-size: 0.75rem;
-    padding: 6px 14px;
-    border-radius: 20px;
-    margin-bottom: 2rem;
-    background: #1f3a1f;
-    color: #6fcf6f;
-    border: 1px solid #2d5a2d;
-  }
-  .cookie-status.logged-out {
-    background: #2a1f1f;
-    color: #cf6f6f;
-    border-color: #5a2d2d;
-  }
-  .cookie-status .dot {
-    width: 7px; height: 7px;
-    border-radius: 50%;
-    background: currentColor;
-    animation: pulse-dot 2s ease-in-out infinite;
-  }
-  @keyframes pulse-dot {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.3; }
-  }
-
-  .buttons {
+  /* ===== Left Column: Brand Billboard ===== */
+  .brand-panel {
+    width: 62%;
     display: flex;
     flex-direction: column;
-    gap: 14px;
-    align-items: center;
+    justify-content: flex-end;
+    padding: 4rem;
+    position: relative;
+    overflow: hidden;
+    border-right: 1px solid var(--border);
+    min-height: 100vh;
+  }
+  .brand-panel::before {
+    content: '';
+    position: absolute; inset: 0;
+    background-size: 32px 32px;
+    background-image:
+      linear-gradient(to right, rgba(255,255,255,0.015) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255,255,255,0.015) 1px, transparent 1px);
+    opacity: 0.3; pointer-events: none;
+  }
+  .brand-panel::after {
+    content: '';
+    position: absolute; inset: 0;
+    background-image:
+      radial-gradient(circle at 20% 30%, rgba(255,77,0,0.06) 0%, transparent 60%),
+      radial-gradient(circle at 80% 70%, rgba(50,50,50,0.2) 0%, transparent 60%);
+    opacity: 0.4; pointer-events: none;
+  }
+  .brand-content { position: relative; z-index: 10; }
+
+  .tagline-en {
+    font-family: "Cormorant Garamond", ui-serif, Georgia, serif;
+    font-size: clamp(1.25rem, 2.5vw, 1.75rem);
+    font-weight: 300; font-style: italic;
+    margin-bottom: 0.75rem; opacity: 1;
+    letter-spacing: 0.03em; color: #fff;
+    max-width: 620px;
+  }
+  .tagline-sub {
+    font-family: "Cormorant Garamond", ui-serif, Georgia, serif;
+    font-size: clamp(0.8rem, 1.2vw, 1rem);
+    font-weight: 300; font-style: italic;
+    line-height: 1.6; opacity: 0.85;
+    margin-bottom: 2rem; max-width: 620px;
+  }
+  .main-title {
+    font-family: "Playfair Display", ui-serif, Georgia, serif;
+    font-size: clamp(3rem, 9vw, 110px);
+    line-height: 0.8; font-weight: 900;
+    letter-spacing: -0.02em; margin-bottom: 1.5rem;
+  }
+  .main-title .accent { color: var(--accent); }
+
+  /* ===== Right Column: Controls Panel ===== */
+  .controls-panel {
+    width: 38%;
+    display: flex; flex-direction: column;
+    justify-content: space-between;
+    padding: 4rem; background: var(--panel);
+    border-left: 1px solid rgba(255,255,255,0.03);
+    position: relative; z-index: 10;
+    min-height: 100vh;
   }
 
+  .receiver-desc {
+    color: #fff; font-size: 0.75rem; font-weight: 300;
+    line-height: 1.6; letter-spacing: 0.03em;
+    max-width: 320px; margin-bottom: 1.5rem;
+  }
+
+  /* VFD Status Panel */
+  .vfd-panel {
+    background: var(--bg);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 4px; padding: 1rem;
+    margin-bottom: 2rem;
+    box-shadow: inset 0 1px 3px rgba(0,0,0,0.5);
+  }
+  .vfd-row {
+    display: flex; align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.625rem;
+  }
+  .vfd-row:last-child { margin-bottom: 0; }
+  .vfd-label {
+    font-family: "Playfair Display", ui-serif, Georgia, serif;
+    font-size: 9px; font-weight: 700;
+    color: #78716c; letter-spacing: 0.1em;
+  }
+  .vfd-connected { display: flex; align-items: center; gap: 6px; }
+  .vfd-dot {
+    position: relative; display: flex;
+    width: 6px; height: 6px;
+  }
+  .vfd-dot-inner {
+    position: absolute;
+    width: 6px; height: 6px;
+    border-radius: 50%; background: var(--accent);
+  }
+  .vfd-dot-ping {
+    position: absolute;
+    width: 6px; height: 6px;
+    border-radius: 50%; background: var(--accent);
+    opacity: 0.75;
+    animation: ping 2s ease-in-out infinite;
+  }
+  @keyframes ping {
+    0%, 100% { transform: scale(1); opacity: 0.75; }
+    50% { transform: scale(1.8); opacity: 0; }
+  }
+  .vfd-connected-text {
+    font-family: "Playfair Display", ui-serif, Georgia, serif;
+    font-size: 8px; font-weight: 700;
+    color: var(--accent); letter-spacing: 0.12em;
+  }
+
+  /* Service status strips */
+  .service-strip {
+    display: flex; align-items: center;
+    justify-content: space-between;
+    background: #141414;
+    border: 1px solid rgba(255,255,255,0.03);
+    border-radius: 4px;
+    padding: 0.625rem 0.75rem;
+    font-size: 11px; flex: 1;
+  }
+  .service-left { display: flex; align-items: center; gap: 0.5rem; }
+  .service-dot { width: 8px; height: 8px; border-radius: 50%; }
+  .service-dot.on { background: var(--accent); }
+  .service-dot.off { background: #44403c; }
+  .service-name { color: #d6d3d1; font-size: 11px; }
+  .service-btn {
+    font-family: "Playfair Display", ui-serif, Georgia, serif;
+    font-size: 9px; font-weight: 700;
+    cursor: pointer; background: none;
+    border: none; text-decoration: none;
+  }
+  .service-btn.exit { color: #fb7185; }
+  .service-btn.exit:hover { text-decoration: underline; }
+  .service-btn.enter { color: #FF4D00; }
+  .service-btn.enter:hover { text-decoration: underline; }
+  .service-btn.enter-green { color: #34d399; }
+  .service-btn.enter-green:hover { text-decoration: underline; }
+
+  /* Action Buttons */
+  .actions { display: flex; flex-direction: column; gap: 1rem; }
   .btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 10px;
-    width: 100%;
-    max-width: 360px;
-    padding: 16px 24px;
-    border: none;
-    border-radius: 8px;
-    font-size: 1rem;
-    font-weight: 600;
-    cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    gap: 10px; width: 100%; padding: 14px 24px;
+    border: none; border-radius: 9999px;
+    font-family: "Playfair Display", ui-serif, Georgia, serif;
+    font-size: 0.75rem; font-weight: 700;
+    letter-spacing: 0.1em; cursor: pointer;
     transition: all 0.25s ease;
-    text-decoration: none;
-    letter-spacing: 0.02em;
+    text-decoration: none; text-align: center;
   }
-
   .btn-primary {
-    background: var(--orange);
-    color: #fff;
-    box-shadow: 0 4px 20px rgba(255, 95, 0, 0.3);
+    background: var(--accent); color: var(--bg);
+    box-shadow: 0 2px 12px rgba(255,77,0,0.3);
   }
   .btn-primary:hover {
-    background: #ff7a2e;
-    box-shadow: 0 6px 28px rgba(255, 95, 0, 0.45);
-    transform: translateY(-1px);
+    background: var(--text); color: var(--bg);
+    transform: scale(1.01);
   }
+  .btn-primary:active { transform: scale(0.99); }
 
-  .btn-secondary {
-    background: transparent;
-    color: var(--text);
-    border: 1px solid #444;
+  .btn-qq {
+    background: transparent; color: var(--text);
+    border: 1px solid rgba(255,255,255,0.12);
   }
-  .btn-secondary:hover {
-    border-color: var(--orange);
-    color: var(--orange);
+  .btn-qq:hover {
+    border-color: rgba(255,77,0,0.6);
+    background: rgba(255,255,255,0.02);
   }
+  .btn-qq:active { transform: scale(0.99); }
 
-  .btn-hint {
-    font-size: 0.7rem;
-    color: var(--muted);
-    margin-top: -4px;
-    margin-bottom: 4px;
+  .btn-skip {
+    background: #161616; color: var(--text);
+    border: 1px solid rgba(255,255,255,0.05);
+    padding: 16px 24px;
+    display: flex; align-items: center; justify-content: center;
+    gap: 8px;
   }
+  .btn-skip:hover {
+    background: #1c1c1c;
+    border-color: rgba(255,77,0,0.3);
+  }
+  .btn-skip:active { transform: scale(0.99); }
+  .btn-skip .hp-icon {
+    color: var(--accent);
+    animation: pulse-icon 2s ease-in-out infinite;
+  }
+  @keyframes pulse-icon {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.5; }
+  }
+  .btn-skip-text {
+    font-family: "Playfair Display", ui-serif, Georgia, serif;
+    font-size: 0.875rem; font-weight: 700;
+    letter-spacing: 0.03em;
+    transition: color 0.25s;
+  }
+  .btn-skip:hover .btn-skip-text { color: var(--accent); }
 
-  .footer {
-    position: fixed;
-    bottom: 24px;
-    font-size: 0.65rem;
-    color: #555;
+  /* Footer */
+  .panel-footer {
+    padding-top: 1.5rem;
+    border-top: 1px solid rgba(255,255,255,0.05);
     text-align: center;
   }
+  .panel-footer p { font-size: 10px; color: #444; letter-spacing: 0.01em; }
+  .panel-footer a { color: #666; text-decoration: underline; cursor: pointer; }
 
-  .divider {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    width: 100%;
-    max-width: 360px;
-    color: #444;
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.1em;
-  }
-  .divider::before, .divider::after {
-    content: '';
-    flex: 1;
-    height: 1px;
-    background: #333;
+  /* Responsive */
+  @media (max-width: 1024px) {
+    body { flex-direction: column; overflow-y: auto; }
+    .brand-panel {
+      width: 100%; min-height: 50vh;
+      padding: 2rem; border-right: none;
+      border-bottom: 1px solid var(--border);
+    }
+    .controls-panel { width: 100%; min-height: auto; padding: 2rem; }
   }
 </style>
 </head>
 <body>
 
-<div class="waves">
-  <div class="wave"></div>
-  <div class="wave"></div>
-  <div class="wave"></div>
-  <div class="wave"></div>
-  <div class="wave"></div>
-</div>
-
-<div class="container">
-  <div class="logo">PHANTOM <span>FM</span></div>
-  <div class="tagline">
-    <span class="cn">🎵 你的 AI 私人电台 — AI DJ · 虚拟听众 · 四大主题频率</span>
-    <span class="en">AI-Powered Private Radio · Living DJ · Virtual Audience · 4 Stations</span>
-  </div>
-
-  <div id="cookieBadge" class="cookie-status" style="display:none;">
-    <span class="dot"></span>
-    <span id="cookieText"></span>
-  </div>
-  <div id="qqBadge" class="cookie-status" style="display:none;">
-    <span class="dot"></span>
-    <span id="qqText"></span>
-  </div>
-
-  <div class="buttons">
-    <a id="btnNetease" class="btn btn-primary" href="/login">
-      🎵 登录网易云音乐
-      <span style="font-weight:400;font-size:0.75rem;opacity:0.8;">解锁完整曲库 · VIP 会员音质</span>
-    </a>
-    <span class="btn-hint">登录后可播放网易云会员歌曲，无损音质</span>
-
-    <a id="btnQQ" class="btn btn-primary" href="/qq-login" style="background:#31c27c;box-shadow:0 4px 20px rgba(49,194,124,0.3);">
-      🎶 登录 QQ 音乐
-      <span style="font-weight:400;font-size:0.75rem;opacity:0.8;">解锁完整曲库 · 多音质选择</span>
-    </a>
-    <span class="btn-hint">登录后可播放 QQ 音乐歌曲，支持 320kbps</span>
-
-    <div class="divider">or</div>
-
-    <a id="btnSkip" class="btn btn-secondary" href="/app">
-      🎧 直接打开 Phantom FM
-      <span style="font-weight:400;font-size:0.75rem;opacity:0.6;">无需登录，多重降级方案也能播</span>
-    </a>
-    <span class="btn-hint">无需登录，依次尝试网易云 → QQ 音乐 → YouTube</span>
+<!-- ===== Left Column: Brand ===== -->
+<div class="brand-panel">
+  <div class="brand-content">
+    <p class="tagline-en">Welcome to your personal sonic sanctuary.</p>
+    <p class="tagline-sub">Every moment has a rhythm, and every mood deserves a home. Whether you're sinking into midnight jazz, finding focus in rainy echoes, chasing sunny breezes, or cruising through neon nights—press play, breathe, and let the music meet you right where you are.</p>
+    <h1 class="main-title">PHANTOM<br><span class="accent">RADIO FM</span></h1>
   </div>
 </div>
 
-<div class="footer">
-  Phantom FM · Model FM-801 · v1.0.0
+<!-- ===== Right Column: Controls ===== -->
+<div class="controls-panel">
+  <div>
+    <p class="receiver-desc">Access your personal digital receiver, stream high fidelity audio and sync VIP playlist rights.</p>
+
+    <!-- VFD Panel -->
+    <div class="vfd-panel">
+      <div class="vfd-row">
+        <span class="vfd-label">Receiver Status:</span>
+        <div class="vfd-connected">
+          <span class="vfd-dot">
+            <span class="vfd-dot-ping"></span>
+            <span class="vfd-dot-inner"></span>
+          </span>
+          <span class="vfd-connected-text">CONNECTED</span>
+        </div>
+      </div>
+
+      <!-- NetEase Status Strip -->
+      <div class="vfd-row" style="margin-top:0.625rem;">
+        <div class="service-strip">
+          <div class="service-left">
+            <span id="neteaseDot" class="service-dot off"></span>
+            <span class="service-name">网易云音乐</span>
+          </div>
+          <a id="neteaseAction" href="/login" class="service-btn enter">[ENTER]</a>
+        </div>
+      </div>
+
+      <!-- QQ Music Status Strip -->
+      <div class="vfd-row">
+        <div class="service-strip">
+          <div class="service-left">
+            <span id="qqDot" class="service-dot off"></span>
+            <span class="service-name">QQ音乐</span>
+          </div>
+          <a id="qqAction" href="/qq-login" class="service-btn enter enter-green">[ENTER]</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- Action Buttons -->
+    <div class="actions">
+      <a href="/login" class="btn btn-primary">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        登录网易云音乐
+      </a>
+
+      <a href="/qq-login" class="btn btn-qq">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+        登录 QQ 音乐
+      </a>
+
+      <a href="/app" class="btn btn-skip">
+        <svg class="hp-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3"/></svg>
+        <span class="btn-skip-text">直接打开 Phantom FM</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Footer terms -->
+  <div class="panel-footer">
+    <p>Connecting indicates agreement to our <a>Broadcast Terms</a> and <a>Privacy Logic</a>.</p>
+  </div>
 </div>
 
 <script>
@@ -247,39 +334,37 @@
   fetch('/check-cookie')
     .then(r => r.json())
     .then(data => {
-      // Netease badge
-      const neteaseBadge = document.getElementById('cookieBadge');
-      const neteaseText = document.getElementById('cookieText');
+      const neteaseDot = document.getElementById('neteaseDot');
+      const neteaseAction = document.getElementById('neteaseAction');
       if (data.hasNetease) {
-        neteaseBadge.className = 'cookie-status';
-        neteaseText.textContent = '✅ 网易云已登录 · VIP 会员音质可用';
+        neteaseDot.className = 'service-dot on';
+        neteaseAction.textContent = '[EXIT]';
+        neteaseAction.className = 'service-btn exit';
+        neteaseAction.href = '#';
+        neteaseAction.onclick = (e) => { e.preventDefault(); alert('已登录网易云音乐'); };
       } else {
-        neteaseBadge.className = 'cookie-status logged-out';
-        neteaseText.textContent = '⚠ 网易云未登录 · 将尝试 QQ / YouTube 降级';
+        neteaseDot.className = 'service-dot off';
+        neteaseAction.textContent = '[ENTER]';
+        neteaseAction.className = 'service-btn enter';
+        neteaseAction.href = '/login';
       }
-      neteaseBadge.style.display = 'inline-flex';
 
-      // QQ badge
-      const qqBadge = document.getElementById('qqBadge');
-      const qqText = document.getElementById('qqText');
+      const qqDot = document.getElementById('qqDot');
+      const qqAction = document.getElementById('qqAction');
       if (data.hasQQ) {
-        qqBadge.className = 'cookie-status';
-        qqBadge.style.background = '#1f3a2a';
-        qqBadge.style.borderColor = '#2d5a3a';
-        qqBadge.style.color = '#6fcf9f';
-        qqText.textContent = '✅ QQ 音乐已登录 · 多音质可用';
+        qqDot.className = 'service-dot on';
+        qqAction.textContent = '[EXIT]';
+        qqAction.className = 'service-btn exit';
+        qqAction.href = '#';
+        qqAction.onclick = (e) => { e.preventDefault(); alert('已登录QQ音乐'); };
       } else {
-        qqBadge.className = 'cookie-status logged-out';
-        qqText.textContent = '⚠ QQ 音乐未登录 · 将尝试网易云 / YouTube 降级';
+        qqDot.className = 'service-dot off';
+        qqAction.textContent = '[ENTER]';
+        qqAction.className = 'service-btn enter enter-green';
+        qqAction.href = '/qq-login';
       }
-      qqBadge.style.display = 'inline-flex';
     })
     .catch(() => {});
-
-  // QQ btn hover
-  const btnQQ = document.getElementById('btnQQ');
-  btnQQ.addEventListener('mouseenter', () => { btnQQ.style.background = '#3ddc84'; });
-  btnQQ.addEventListener('mouseleave', () => { btnQQ.style.background = '#31c27c'; });
 </script>
 
 </body>

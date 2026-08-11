@@ -1,43 +1,121 @@
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
+ *
+ * Phantom FM — AI Radio Station
+ * Retro analog receiver UI with real API-backed audio, DJ, chat & weather.
  */
 
 import React, { useState, useEffect, useRef } from "react";
-import { 
-  Play, 
-  Pause, 
-  SkipForward, 
-  Volume2, 
-  VolumeX, 
-  Mic, 
-  Send, 
-  Radio, 
-  Sparkles, 
-  MessageSquare, 
-  Zap, 
-  Coffee, 
-  Flame, 
-  X, 
-  Sliders,
+import {
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  Volume2,
+  VolumeX,
+  Mic,
+  Send,
+  Radio,
+  Sparkles,
+  MessageSquare,
+  Zap,
+  Coffee,
+  Flame,
+  X,
   ChevronRight,
-  Headphones
+  Headphones,
+  Disc3,
+  RefreshCw,
+  ArrowLeft,
+  Sun,
 } from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
 import { STATIONS, VIRTUAL_USERS } from "./data";
-import { Station, Song, ChatMessage } from "./types";
+import { Station, Song, ChatMessage, LoginState, LoginPlatform, StationUIData, Track } from "./types";
+import LoginScreen from "./components/LoginScreen";
+import LoginModal from "./components/LoginModal";
+import StationDial from "./components/StationDial";
+import CassetteTape from "./components/CassetteTape";
 import Visualizer from "./components/Visualizer";
-import TapePlayer from "./components/TapePlayer";
 import ChatroomTyping from "./components/ChatroomTyping";
 
+// ─── Helpers ───────────────────────────────────────────────────────────
+
+/** Convert existing Station → shape expected by StationDial / CassetteTape */
+function stationToUIData(
+  station: Station,
+  currentSong: Song | undefined,
+  djIntroOverride?: string,
+): StationUIData {
+  return {
+    frequency: station.frequency,
+    name: station.name,
+    genre: station.mood,
+    description: station.description,
+    currentTrack: currentSong?.title || station.songs[0]?.title || "—",
+    currentArtist: currentSong?.artist || station.songs[0]?.artist || "—",
+    djIntro: djIntroOverride || `DJ Claudio: "You are tuned to Phantom FM ${station.frequency}, '${station.name}'..."`,
+    tracks: station.songs.map((s) => ({ title: s.title, artist: s.artist })),
+  };
+}
+
+// ─── Component ──────────────────────────────────────────────────────────
+
 export default function App() {
-  // --- Audio / Video States ---
+  // ── View / Login State ──────────────────────────────────────────────
+  const [view, setView] = useState<"login" | "tuner">("login");
+  const [activePlatform, setActivePlatform] = useState<LoginPlatform>(null);
+  const [loginState, setLoginState] = useState<LoginState>({
+    netease: { loggedIn: false, nickname: "", avatar: "", isVip: false },
+    qq: { loggedIn: false, nickname: "", avatar: "", isVip: false },
+  });
+  const [loginChecked, setLoginChecked] = useState(false);
+
+  // Check cookie status on mount
+  useEffect(() => {
+    fetch("/check-cookie")
+      .then((r) => r.json())
+      .then((data) => {
+        setLoginState((prev) => ({
+          netease: { ...prev.netease, loggedIn: !!data.hasNetease, nickname: data.hasNetease ? "网易云用户" : "" },
+          qq: { ...prev.qq, loggedIn: !!data.hasQQ, nickname: data.hasQQ ? "QQ音乐用户" : "" },
+        }));
+        setLoginChecked(true);
+      })
+      .catch(() => setLoginChecked(true));
+  }, []);
+
+  // Auto-transition to tuner when login is confirmed (e.g. after QR scan redirect)
+  useEffect(() => {
+    if (loginChecked) {
+      if (loginState.netease.loggedIn || loginState.qq.loggedIn) {
+        setView("tuner");
+      }
+    }
+  }, [loginChecked, loginState.netease.loggedIn, loginState.qq.loggedIn]);
+
+  // ── Audio / Video States ────────────────────────────────────────────
   const [activeStationIdx, setActiveStationIdx] = useState<number>(0);
   const [currentSongIdx, setCurrentSongIdx] = useState<number>(0);
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [volume, setVolume] = useState<number>(0.5);
   const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isMono, setIsMono] = useState<boolean>(false);
+  const [bassBoost, setBassBoost] = useState<boolean>(false);
+  const [djVolume, setDjVolume] = useState<number>(0.8);
 
-  // --- Claudio DJ Host States ---
+  // ── Weather + Clock ─────────────────────────────────────────────────
+  const [currentTime, setCurrentTime] = useState<string>("");
+  const [currentDate, setCurrentDate] = useState<string>("");
+  const [weather, setWeather] = useState<{
+    temp: number; condition: string; icon: string; city: string; timezone: string;
+  } | null>(null);
+  const [locationMode, setLocationMode] = useState<"auto" | "manual">("auto");
+  const [citySearch, setCitySearch] = useState<string>("");
+  const [isEditingCity, setIsEditingCity] = useState(false);
+
+  // ── DJ / Claudio States ────────────────────────────────────────────
   const [isDJOnAir, setIsDJOnAir] = useState<boolean>(false);
   const [djScript, setDjScript] = useState<string>("");
   const [djSubtitle, setDjSubtitle] = useState<string>("");
@@ -45,69 +123,85 @@ export default function App() {
   const [trackIntro, setTrackIntro] = useState<string>("");
   const [isGeneratingScript, setIsGeneratingScript] = useState<boolean>(false);
   const [subtitleTypedIndex, setSubtitleTypedIndex] = useState<number>(0);
+  const [djIntroText, setDjIntroText] = useState<string>("");
 
-  // --- Chat & Listener Voicemail States ---
+  // ── Chat & Voicemail ────────────────────────────────────────────────
   const [chatFeed, setChatFeed] = useState<ChatMessage[]>([]);
   const [userNickname, setUserNickname] = useState<string>("");
   const [userMsgInput, setUserMsgInput] = useState<string>("");
   const [voicemailBox, setVoicemailBox] = useState<string>("");
   const [isGeneratingChat, setIsGeneratingChat] = useState<boolean>(false);
   const [chatInitialized, setChatInitialized] = useState<boolean>(false);
-  
-  // Pending user voicemails to read next
   const [queuedVoicemails, setQueuedVoicemails] = useState<string[]>([]);
   const [activeVoicemail, setActiveVoicemail] = useState<string | null>(null);
 
-  // --- UI Interactivity ---
+  // ── UI ───────────────────────────────────────────────────────────────
   const [isAboutOpen, setIsAboutOpen] = useState<boolean>(false);
   const [isTuning, setIsTuning] = useState<boolean>(false);
   const [tuningFrequency, setTuningFrequency] = useState<number>(88.1);
   const [activeTab, setActiveTab] = useState<"chat" | "call">("chat");
 
-  // --- DJ Voice Selection ---
-  const [djVoice, setDjVoice] = useState<string>("en_female_nadia_tips_emo_v2_mars_bigtts");
+  // ── DJ Voice ────────────────────────────────────────────────────────
+  const [djVoice, setDjVoice] = useState<string>("en_female_dacey_uranus_bigtts");
+  const DJ_VOICES = [
+    { id: "en_female_dacey_uranus_bigtts", label: "Dacey", desc: "Female · Warm" },
+    { id: "en_male_tim_uranus_bigtts", label: "Tim", desc: "Male · Deep" },
+  ];
 
-  // --- Voicemail Playlist Generation ---
+  // ── Voicemail Playlist ──────────────────────────────────────────────
   const [isGeneratingPlaylist, setIsGeneratingPlaylist] = useState<boolean>(false);
   const [voicemailPlaylist, setVoicemailPlaylist] = useState<Song[]>([]);
   const [voicemailDjReply, setVoicemailDjReply] = useState<string>("");
   const [voicemailPlaylistName, setVoicemailPlaylistName] = useState<string>("");
   const [showVoicemailResult, setShowVoicemailResult] = useState<boolean>(false);
+  const [showQuickPrompts, setShowQuickPrompts] = useState<boolean>(false);
+  const [quickPrompts, setQuickPrompts] = useState<string[]>([]);
+  const [isLoadingQuickPrompts, setIsLoadingQuickPrompts] = useState<boolean>(false);
+
+  // ── Track resolution ────────────────────────────────────────────────
   const [resolvedTracks, setResolvedTracks] = useState<Record<number, Song[]>>({});
+  const [isSmartPlaylistMode, setIsSmartPlaylistMode] = useState<boolean>(false);
+  const [smartPlaylistQuery, setSmartPlaylistQuery] = useState<string>("");
 
-  const DJ_VOICES = [
-    { id: "en_female_nadia_tips_emo_v2_mars_bigtts", label: "Nadia", desc: "Female · Emotional" },
-    { id: "en_male_tim_uranus_bigtts", label: "Tim", desc: "Male · Deep" },
-    { id: "en_female_dacey_uranus_bigtts", label: "Dacey", desc: "Female · Warm" },
-  ];
-
-  // --- Refs for HTML5 Audio & TTS ---
+  // ── Refs ────────────────────────────────────────────────────────────
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
-  const chatBottomRef = useRef<HTMLDivElement | null>(null);
-  // Refs to avoid stale closures in event handlers
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const sourceNodeRef = useRef<MediaElementAudioSourceNode | null>(null);
+  const monoNodeRef = useRef<GainNode | null>(null);
+  const bassNodeRef = useRef<BiquadFilterNode | null>(null);
   const activeStationIdxRef = useRef(activeStationIdx);
   const currentSongIdxRef = useRef(currentSongIdx);
   const isPlayingRef = useRef(isPlaying);
   const resolvedTracksRef = useRef(resolvedTracks);
+  const isSmartPlaylistModeRef = useRef(isSmartPlaylistMode);
+  const smartPlaylistQueryRef = useRef(smartPlaylistQuery);
   const tuningTimeoutRef = useRef<number | null>(null);
+  const triggerDJRef = useRef<((voicemail?: string | null) => void) | null>(null);
+  const clickAudioCache = useRef<HTMLAudioElement | null>(null);
+
+  // Keep refs in sync
   activeStationIdxRef.current = activeStationIdx;
   currentSongIdxRef.current = currentSongIdx;
   isPlayingRef.current = isPlaying;
   resolvedTracksRef.current = resolvedTracks;
+  isSmartPlaylistModeRef.current = isSmartPlaylistMode;
+  smartPlaylistQueryRef.current = smartPlaylistQuery;
 
   const activeStation = STATIONS[activeStationIdx];
   const stationSongs = resolvedTracks[activeStationIdx] || activeStation.songs;
   const activeSong = stationSongs[currentSongIdx] || activeStation.songs[0];
 
-  // Load real tracks from yt-dlp backend on mount
+  // ═══════════════════════════════════════════════════════════════════════
+  // EFFECTS — Business Logic (preserved from original App.tsx)
+  // ═══════════════════════════════════════════════════════════════════════
+
+  // Load real tracks from backend on mount
   useEffect(() => {
     async function loadRealTracks() {
       for (let i = 0; i < STATIONS.length; i++) {
         const station = STATIONS[i];
-        const queries = station.songs.map(
-          (s) => `${s.title} - ${s.artist}`
-        );
+        const queries = station.songs.map((s) => `${s.title} - ${s.artist}`);
         try {
           const res = await fetch("/api/music/resolve", {
             method: "POST",
@@ -121,9 +215,7 @@ export default function App() {
               id: t.query,
               title: t.title,
               artist: t.artist,
-              duration: station.songs.find((s) =>
-                `${s.title} - ${s.artist}` === t.query
-              )?.duration || 300,
+              duration: station.songs.find((s) => `${s.title} - ${s.artist}` === t.query)?.duration || 300,
               audioUrl: t.streamUrl,
             }));
             setResolvedTracks((prev) => ({ ...prev, [i]: mapped }));
@@ -137,7 +229,7 @@ export default function App() {
     loadRealTracks();
   }, []);
 
-  // Ensure audio src always matches activeSong
+  // Keep audio src synced with activeSong
   useEffect(() => {
     if (audioRef.current && activeSong?.audioUrl) {
       const currentSrc = audioRef.current.currentSrc || "";
@@ -149,23 +241,62 @@ export default function App() {
     }
   }, [activeSong]);
 
-  // Initialize Audio Element
+  // Init Audio element + song-ended handler
   useEffect(() => {
     audioRef.current = new Audio();
     console.log("[audio] Audio element created");
 
-    // Automatically skip to DJ or Next Song when current song ends
+    let isExtending = false;
+
     const handleSongEnded = () => {
-      console.log("[audio] Song ended, auto-advancing to next track");
+      console.log("[audio] Song ended, auto-advancing");
       const idx = activeStationIdxRef.current;
       const songs = resolvedTracksRef.current[idx] || STATIONS[idx].songs;
       const nextIdx = (currentSongIdxRef.current + 1) % songs.length;
       const nextSong = songs[nextIdx];
 
-      // Update song index
-      setCurrentSongIdx(nextIdx);
+      // Smart playlist extension
+      if (isSmartPlaylistModeRef.current && smartPlaylistQueryRef.current && !isExtending) {
+        isExtending = true;
+        const recentTitles = songs.slice(-5).map((s: Song) => s.title);
+        const station = STATIONS[idx];
+        fetch("/api/playlist/extend", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            request: smartPlaylistQueryRef.current,
+            stationName: station.name,
+            stationMood: station.mood,
+            frequency: station.frequency,
+            recentTitles,
+          }),
+        })
+          .then((res) => (res.ok ? res.json() : null))
+          .then((data) => {
+            if (data?.track?.available && data?.track?.audioUrl) {
+              const newTrack: Song = {
+                id: `ext-${Date.now()}`,
+                title: data.track.title,
+                artist: data.track.artist,
+                duration: data.track.duration || 240,
+                audioUrl: data.track.audioUrl,
+              };
+              setResolvedTracks((prev) => {
+                const prevSongs = prev[idx] || STATIONS[idx].songs;
+                return { ...prev, [idx]: [...prevSongs, newTrack] };
+              });
+              setVoicemailPlaylist((prev) => [...prev, { ...newTrack, available: true } as any]);
+              console.log(`[playlist/extend] added: "${newTrack.title}" by ${newTrack.artist}`);
+            }
+            isExtending = false;
+          })
+          .catch((err) => {
+            console.warn("[playlist/extend] fetch failed:", err);
+            isExtending = false;
+          });
+      }
 
-      // Immediately play next song
+      setCurrentSongIdx(nextIdx);
       if (audioRef.current && nextSong?.audioUrl) {
         audioRef.current.src = nextSong.audioUrl;
         audioRef.current.load();
@@ -176,7 +307,6 @@ export default function App() {
     };
 
     audioRef.current.addEventListener("ended", handleSongEnded);
-
     return () => {
       if (audioRef.current) {
         audioRef.current.removeEventListener("ended", handleSongEnded);
@@ -188,25 +318,68 @@ export default function App() {
       }
       window.speechSynthesis.cancel();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Ref to hold latest triggerDJOnAirTransition (avoids stale closure)
-  const triggerDJRef = useRef<((voicemail?: string | null) => void) | null>(null);
+  // Web Audio API processing chain
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || sourceNodeRef.current) return;
+    const audioCtx = new AudioContext();
+    audioCtxRef.current = audioCtx;
+    const source = audioCtx.createMediaElementSource(audio);
+    sourceNodeRef.current = source;
 
-  // Sync volume / mute controls
+    const monoGain = audioCtx.createGain();
+    monoGain.channelCount = 2;
+    monoGain.channelCountMode = "max";
+    monoGain.channelInterpretation = "speakers";
+    monoGain.gain.value = 1;
+    monoNodeRef.current = monoGain;
+
+    const bassFilter = audioCtx.createBiquadFilter();
+    bassFilter.type = "lowshelf";
+    bassFilter.frequency.value = 150;
+    bassFilter.gain.value = 0;
+    bassNodeRef.current = bassFilter;
+
+    source.connect(monoGain);
+    monoGain.connect(bassFilter);
+    bassFilter.connect(audioCtx.destination);
+    console.log("[audio] Web Audio API processing chain initialized");
+  }, []);
+
+  // Mono toggle
+  useEffect(() => {
+    const node = monoNodeRef.current;
+    if (!node) return;
+    if (isMono) { node.channelCount = 1; node.channelCountMode = "explicit"; }
+    else { node.channelCount = 2; node.channelCountMode = "max"; }
+  }, [isMono]);
+
+  // Bass boost toggle
+  useEffect(() => {
+    const node = bassNodeRef.current;
+    if (!node) return;
+    const now = node.context.currentTime;
+    node.gain.cancelScheduledValues(now);
+    node.gain.setTargetAtTime(bassBoost ? 8 : 0, now, 0.05);
+  }, [bassBoost]);
+
+  // Clear quick prompts cache when station or weather changes
+  useEffect(() => { setQuickPrompts([]); }, [activeStationIdx, weather?.condition, weather?.temp]);
+
+  // Volume / mute sync
   useEffect(() => {
     if (audioRef.current) {
-      audioRef.current.volume = isMuted ? 0 : volume * (isDJOnAir ? 0.15 : 1); // Duck volume when DJ is speaking
+      audioRef.current.volume = isMuted ? 0 : volume * (isDJOnAir ? 0.15 : 1);
     }
   }, [volume, isMuted, isDJOnAir]);
 
-  // Handle active station and song change
+  // Station / song change → update audio src
   useEffect(() => {
     if (audioRef.current) {
       const currentSrc = audioRef.current.src || "";
       const targetUrl = activeSong.audioUrl;
-      // Only change src if it's different — avoids interrupting playback
       if (targetUrl && !currentSrc.includes(targetUrl)) {
         audioRef.current.src = targetUrl;
         audioRef.current.load();
@@ -217,69 +390,154 @@ export default function App() {
     }
   }, [activeStationIdx, currentSongIdx]);
 
-  // Autoscroll chat bottom
+  // Typewriter effect for DJ subtitles
   useEffect(() => {
-    chatBottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [chatFeed]);
-
-  // Typewriter effect for DJ speech subtitles
-  useEffect(() => {
-    if (!isDJOnAir || !djScript) {
-      setDjSubtitle("");
-      setSubtitleTypedIndex(0);
-      return;
-    }
-
+    if (!isDJOnAir || !djScript) { setDjSubtitle(""); setSubtitleTypedIndex(0); return; }
     if (subtitleTypedIndex < djScript.length) {
       const timer = setTimeout(() => {
         setDjSubtitle((prev) => prev + djScript[subtitleTypedIndex]);
         setSubtitleTypedIndex((prev) => prev + 1);
-      }, 35); // simulated speed of voice reading
+      }, 35);
       return () => clearTimeout(timer);
     }
   }, [isDJOnAir, djScript, subtitleTypedIndex]);
 
-  // Play mouse-click MP3 sound for all UI button interactions
-  const clickAudioCache = useRef<HTMLAudioElement | null>(null);
+  // ═══════════════════════════════════════════════════════════════════════
+  // WEATHER + CLOCK
+  // ═══════════════════════════════════════════════════════════════════════
+
+  const weatherCodeToText = (code: number): string => {
+    if (code <= 1) return "Clear"; if (code <= 3) return "Cloudy";
+    if (code <= 48) return "Fog"; if (code <= 57) return "Drizzle";
+    if (code <= 67) return "Rain"; if (code <= 77) return "Snow";
+    if (code <= 82) return "Showers"; if (code <= 86) return "Snow";
+    return "Storm";
+  };
+  const weatherCodeToIcon = (code: number): string => {
+    if (code <= 1) return "☀️"; if (code <= 3) return "⛅";
+    if (code <= 48) return "🌫️"; if (code <= 57) return "🌧️";
+    if (code <= 67) return "🌧️"; if (code <= 77) return "❄️";
+    if (code <= 82) return "🌦️"; if (code <= 86) return "🌨️";
+    return "⛈️";
+  };
+
+  const fetchWeatherByCoords = async (lat: number, lon: number, cityOverride?: string) => {
+    try {
+      let city = cityOverride || "";
+      if (!city) {
+        try {
+          const nomRes = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json&zoom=10&accept-language=en`,
+            { headers: { "User-Agent": "PhantomFM-Radio/1.0" } }
+          );
+          const nomData = await nomRes.json();
+          const addr = nomData?.address || {};
+          city = addr.city || addr.town || addr.village || addr.county || addr.state || addr.country || "";
+        } catch { /* fall through */ }
+        if (!city) city = `${lat.toFixed(1)}°, ${lon.toFixed(1)}°`;
+      }
+      const weatherRes = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current_weather=true&timezone=auto`
+      );
+      const weatherData = await weatherRes.json();
+      const current = weatherData?.current_weather;
+      const tz = weatherData?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (current) {
+        setWeather({
+          temp: Math.round(current.temperature),
+          condition: weatherCodeToText(current.weathercode),
+          icon: weatherCodeToIcon(current.weathercode),
+          city,
+          timezone: tz,
+        });
+      }
+    } catch (err) { console.warn("[weather] fetch failed:", err); }
+  };
+
+  const searchCityWeather = async (query: string) => {
+    if (!query.trim()) return;
+    try {
+      const geoRes = await fetch(
+        `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(query.trim())}&count=3&language=en&format=json`
+      );
+      const geoData = await geoRes.json();
+      const result = geoData?.results?.[0];
+      if (result?.latitude && result?.longitude) {
+        const displayName = result.admin1 ? `${result.name}, ${result.admin1}` : result.name;
+        setLocationMode("manual");
+        await fetchWeatherByCoords(result.latitude, result.longitude, displayName);
+      } else { console.warn("[weather] city not found:", query); }
+    } catch (err) { console.warn("[weather] city search failed:", err); }
+  };
+
+  const handleCitySearch = (e: React.FormEvent) => {
+    e.preventDefault(); searchCityWeather(citySearch); setCitySearch(""); setIsEditingCity(false);
+  };
+  const resetToAutoLocation = () => {
+    setLocationMode("auto"); setIsEditingCity(false); setCitySearch("");
+    if ("geolocation" in navigator) {
+      navigator.geolocation.getCurrentPosition(
+        (pos) => fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude),
+        () => fallbackIpLocation(), { timeout: 5000 }
+      );
+    } else fallbackIpLocation();
+  };
+  const fallbackIpLocation = () => {
+    fetch("https://ipapi.co/json/")
+      .then((r) => r.ok ? r.json() : null)
+      .then((data) => { if (data?.latitude) fetchWeatherByCoords(data.latitude, data.longitude); })
+      .catch(() => {});
+  };
+
+  const locationTimezone = weather?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  useEffect(() => {
+    const tick = () => {
+      const now = new Date();
+      const opts: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit", timeZone: locationTimezone, hour12: false };
+      const dateOpts: Intl.DateTimeFormatOptions = { weekday: "short", day: "2-digit", month: "short", year: "numeric", timeZone: locationTimezone };
+      setCurrentTime(new Intl.DateTimeFormat("en-GB", opts).format(now));
+      setCurrentDate(new Intl.DateTimeFormat("en-GB", dateOpts).format(now));
+    };
+    tick();
+    const clockTimer = setInterval(tick, 1000);
+    if (!weather) {
+      if ("geolocation" in navigator) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => fetchWeatherByCoords(pos.coords.latitude, pos.coords.longitude),
+          () => fallbackIpLocation(), { timeout: 5000 }
+        );
+      } else fallbackIpLocation();
+    }
+    return () => clearInterval(clockTimer);
+  }, [locationTimezone]);
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // AUDIO HELPERS
+  // ═══════════════════════════════════════════════════════════════════════
 
   const playStaticNoise = (_durationSec = 1.0, volumeLevel = 0.12) => {
     try {
-      // Reuse a single Audio element for responsive clicks
-      if (!clickAudioCache.current) {
-        clickAudioCache.current = new Audio('/click.mp3');
-      }
+      if (!clickAudioCache.current) clickAudioCache.current = new Audio("/click.mp3");
       const audio = clickAudioCache.current;
-      audio.volume = volumeLevel;
-      audio.currentTime = 0;
+      audio.volume = volumeLevel; audio.currentTime = 0;
       audio.play().catch(() => {});
-    } catch (e) {
-      console.warn("Click sound failed:", e);
-    }
+    } catch (e) { console.warn("Click sound failed:", e); }
   };
 
-  // --- Primary Broadcast transition engine ---
+  // ═══════════════════════════════════════════════════════════════════════
+  // DJ TRANSITION ENGINE (TTS + Script)
+  // ═══════════════════════════════════════════════════════════════════════
+
   const triggerDJOnAirTransition = async (forceWithVoicemail: string | null = null) => {
-    // Prevent overlapping transitions (rapid clicks, multiple triggers)
-    if (isDJOnAir || isGeneratingScript) {
-      console.log("[DJ] transition blocked — already on air or generating script");
-      return;
-    }
+    if (isDJOnAir || isGeneratingScript) { console.log("[DJ] transition blocked"); return; }
     console.log("[DJ] triggerDJOnAirTransition called");
 
-    // 1. Duck or stop current music track
-    if (audioRef.current) {
-      audioRef.current.volume = volume * 0.15;
-    }
-
-    // 2. Play click sound
+    if (audioRef.current) audioRef.current.volume = volume * 0.15;
     playStaticNoise(0.08, 0.1);
-    setIsDJOnAir(true);
-    setDjScript("");
-    setDjSubtitle("");
-    setDjMoodText("Connecting...");
+    setIsDJOnAir(true); setDjScript(""); setDjSubtitle(""); setDjMoodText("Connecting...");
     setIsGeneratingScript(true);
 
-    // Get a voicemail from standard queues if none was forced
     let selectedVoicemail = forceWithVoicemail;
     if (!selectedVoicemail && queuedVoicemails.length > 0) {
       selectedVoicemail = queuedVoicemails[0];
@@ -287,12 +545,10 @@ export default function App() {
     }
     setActiveVoicemail(selectedVoicemail);
 
-    // 3. Select next song
     const songs = resolvedTracks[activeStationIdx] || activeStation.songs;
     const nextSongIdx = (currentSongIdx + 1) % songs.length;
     const nextSong = songs[nextSongIdx];
 
-    // 4. Query Express Backend server for DJ script
     try {
       console.log("[DJ] fetching script from backend...");
       const response = await fetch("/api/dj/generate-script", {
@@ -305,9 +561,11 @@ export default function App() {
           currentSong: activeSong.title,
           nextSong: nextSong.title,
           userMessage: selectedVoicemail,
+          weekday: new Date().getDay(),
+          weatherCondition: weather?.condition || "",
+          temperature: weather?.temp ?? null,
         }),
       });
-
       const data = await response.json();
       console.log("[DJ] backend response:", data.script ? "has script" : "no script", data.error || "");
       setIsGeneratingScript(false);
@@ -318,20 +576,18 @@ export default function App() {
         setDjMoodText(data.moodText || data.fallback?.moodText || "Good Vibe");
         setTrackIntro(data.trackIntro || data.fallback?.trackIntro || "");
 
-        setChatFeed((prev) => [
-          ...prev,
-          {
-            id: `claudio-${Date.now()}`,
-            sender: `📻 DJ Claudio (${activeStation.accentClass.toUpperCase()})`,
-            text: `[ON AIR]: ${scriptText}`,
-            timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-            avatarSeed: "claudio_face",
-          },
-        ]);
+        // Update DJ intro for StationDial display
+        setDjIntroText(scriptText.slice(0, 120) + (scriptText.length > 120 ? "…" : ""));
 
-        speakScriptOutLoud(scriptText, () => {
-          transitionBackToMusic(nextSongIdx);
-        });
+        setChatFeed((prev) => [...prev, {
+          id: `claudio-${Date.now()}`,
+          sender: `📻 DJ Claudio (${activeStation.accentClass.toUpperCase()})`,
+          text: `[ON AIR]: ${scriptText}`,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+          avatarSeed: "claudio_face",
+        }]);
+
+        speakScriptOutLoud(scriptText, () => { transitionBackToMusic(nextSongIdx); });
       } else {
         throw new Error("Empty script returned");
       }
@@ -341,23 +597,15 @@ export default function App() {
       const fallbackMsg = "Looks like a little friction on our antenna lines folks, but DJ Claudio is here and keeping the tape turning. Moving on to our next hot tune!";
       setDjScript(fallbackMsg);
       setDjMoodText("Friction Squeezed");
-      speakScriptOutLoud(fallbackMsg, () => {
-        transitionBackToMusic(nextSongIdx);
-      });
+      setDjIntroText(fallbackMsg);
+      speakScriptOutLoud(fallbackMsg, () => { transitionBackToMusic(nextSongIdx); });
     }
   };
 
-  // Keep ref updated with latest function
   triggerDJRef.current = triggerDJOnAirTransition;
 
-  // Map station frequency to voice type
   const speakScriptOutLoud = async (text: string, onEndCallback: () => void) => {
-    // Stop any previous TTS audio
-    if (ttsAudioRef.current) {
-      ttsAudioRef.current.pause();
-      ttsAudioRef.current.src = "";
-    }
-
+    if (ttsAudioRef.current) { ttsAudioRef.current.pause(); ttsAudioRef.current.src = ""; }
     try {
       console.log("[TTS] requesting synthesis...");
       const res = await fetch("/api/tts", {
@@ -365,34 +613,19 @@ export default function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, voiceType: djVoice }),
       });
-
-      if (!res.ok) {
-        throw new Error(`TTS API error ${res.status}`);
-      }
-
+      if (!res.ok) throw new Error(`TTS API error ${res.status}`);
       const data = await res.json();
-      if (!data.ttsUrl) {
-        throw new Error("No ttsUrl returned");
-      }
+      if (!data.ttsUrl) throw new Error("No ttsUrl returned");
 
       console.log("[TTS] playing:", data.ttsUrl);
       const ttsAudio = new Audio(data.ttsUrl);
+      ttsAudio.volume = djVolume;
       ttsAudioRef.current = ttsAudio;
-
-      ttsAudio.onended = () => {
-        console.log("[TTS] playback finished");
-        onEndCallback();
-      };
-
-      ttsAudio.onerror = (e) => {
-        console.warn("[TTS] playback error:", e);
-        onEndCallback();
-      };
-
+      ttsAudio.onended = () => { console.log("[TTS] playback finished"); onEndCallback(); };
+      ttsAudio.onerror = (e) => { console.warn("[TTS] playback error:", e); onEndCallback(); };
       await ttsAudio.play();
     } catch (err) {
       console.warn("[TTS] failed, falling back to browser speech:", err);
-      // Fallback to browser speech synthesis
       window.speechSynthesis.cancel();
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.onend = onEndCallback;
@@ -402,1088 +635,784 @@ export default function App() {
   };
 
   const transitionBackToMusic = (nextSongIdx: number) => {
-    setIsDJOnAir(false);
-    setActiveVoicemail(null);
-    setCurrentSongIdx(nextSongIdx);
-    
-    // Play click sound
+    setIsDJOnAir(false); setActiveVoicemail(null); setCurrentSongIdx(nextSongIdx);
     playStaticNoise(0.08, 0.1);
-
     setTimeout(() => {
       if (audioRef.current) {
-        audioRef.current.volume = volume; // Restore full user volume setting
-        if (isPlayingRef.current) {
-          audioRef.current.play().catch((_) => {});
-        }
+        audioRef.current.volume = volume;
+        if (isPlayingRef.current) audioRef.current.play().catch((_) => {});
       }
     }, 400);
   };
 
-  // --- Standard Button Handlers ---
+  // ═══════════════════════════════════════════════════════════════════════
+  // PLAYBACK CONTROLS
+  // ═══════════════════════════════════════════════════════════════════════
+
   const handlePlayPause = () => {
     const nextPlayState = !isPlaying;
     setIsPlaying(nextPlayState);
-
     if (audioRef.current) {
-      // Ensure src is set before playing (new Audio() starts with empty src)
       const currentSrc = audioRef.current.src || "";
       const expectedPath = activeSong?.audioUrl || "";
       if (!currentSrc || !currentSrc.includes(expectedPath)) {
-        if (activeSong?.audioUrl) {
-          console.log("[audio] setting src on play click:", activeSong.title);
-          audioRef.current.src = activeSong.audioUrl;
-          audioRef.current.load();
-        }
+        if (activeSong?.audioUrl) { audioRef.current.src = activeSong.audioUrl; audioRef.current.load(); }
       }
-
       if (nextPlayState) {
         audioRef.current.volume = isMuted ? 0 : volume * (isDJOnAir ? 0.15 : 1);
-        audioRef.current.play().then(() => {
-          console.log("[audio] playback started");
-        }).catch((err) => {
-          console.warn("[audio] playback blocked:", err.message);
-        });
+        audioRef.current.play().then(() => console.log("[audio] playback started")).catch((err) => console.warn("[audio] playback blocked:", err.message));
       } else {
-        audioRef.current.pause();
-        console.log("[audio] playback paused");
+        audioRef.current.pause(); console.log("[audio] playback paused");
       }
     }
+  };
+
+  const handleSkipBack = () => {
+    if (isDJOnAir || isGeneratingScript) return;
+    const songs = resolvedTracks[activeStationIdx] || STATIONS[activeStationIdx].songs;
+    const prevIdx = (currentSongIdx - 1 + songs.length) % songs.length;
+    const prevSong = songs[prevIdx];
+    setCurrentSongIdx(prevIdx);
+    if (audioRef.current && prevSong?.audioUrl) {
+      audioRef.current.src = prevSong.audioUrl; audioRef.current.load();
+      audioRef.current.volume = isMuted ? 0 : volume * (isDJOnAir ? 0.15 : 1);
+      if (isPlaying) audioRef.current.play().catch(() => {});
+    }
+    playStaticNoise(0.08, 0.1);
   };
 
   const handleSkipForward = () => {
-    // Guard against rapid clicks — prevent overlapping DJ transitions
     if (isDJOnAir || isGeneratingScript) return;
-    // Intercept with beautiful DJ transition introducing next song!
     triggerDJOnAirTransition();
   };
 
-  const handleMuteBtn = () => {
-    setIsMuted(!isMuted);
-  };
+  const handleMuteBtn = () => { setIsMuted(!isMuted); };
 
-  // Switch Stations (Analog tuning mode)
+  // Station tuning
   const tuneToStation = (stationIndex: number) => {
     if (stationIndex === activeStationIdx) return;
-
-    // Guard against rapid station switching — clear previous tuning timeout
-    if (tuningTimeoutRef.current) {
-      clearTimeout(tuningTimeoutRef.current);
-      tuningTimeoutRef.current = null;
-    }
-
+    if (tuningTimeoutRef.current) { clearTimeout(tuningTimeoutRef.current); tuningTimeoutRef.current = null; }
     setIsTuning(true);
     setTuningFrequency(STATIONS[stationIndex].frequency);
-
-    // Play click sound
     playStaticNoise(0.08, 0.1);
 
-    // Interrupt existing DJ talks
-    if (ttsAudioRef.current) {
-      ttsAudioRef.current.pause();
-      ttsAudioRef.current.src = "";
-    }
+    if (ttsAudioRef.current) { ttsAudioRef.current.pause(); ttsAudioRef.current.src = ""; }
     window.speechSynthesis.cancel();
-    setIsDJOnAir(false);
+    setIsDJOnAir(false); setIsSmartPlaylistMode(false);
 
     tuningTimeoutRef.current = window.setTimeout(() => {
       tuningTimeoutRef.current = null;
-      setActiveStationIdx(stationIndex);
-      setCurrentSongIdx(0);
-      setIsTuning(false);
-
-      // Only auto-trigger DJ intro if music was actually playing
+      setActiveStationIdx(stationIndex); setCurrentSongIdx(0); setIsTuning(false);
       if (isPlayingRef.current) {
-        setTimeout(() => {
-          triggerDJOnAirTransition();
-        }, 300);
+        setTimeout(() => { triggerDJOnAirTransition(); }, 300);
       }
     }, 800);
   };
 
-  // Custom dial Slider handling
-  const handleSliderTuningChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const targetFreq = parseFloat(e.target.value);
-    setTuningFrequency(targetFreq);
+  // ═══════════════════════════════════════════════════════════════════════
+  // AI CHATROOM
+  // ═══════════════════════════════════════════════════════════════════════
 
-    // Find the closest configured station
-    let closestStationIndex = 0;
-    let minDiff = 999;
-    
-    STATIONS.forEach((st, idx) => {
-      const diff = Math.abs(st.frequency - targetFreq);
-      if (diff < minDiff) {
-        minDiff = diff;
-        closestStationIndex = idx;
-      }
-    });
-
-    // If within close tuning circle (0.3 MHz), auto-snap/lock!
-    if (minDiff <= 0.3) {
-      if (closestStationIndex !== activeStationIdx && !isTuning) {
-        tuneToStation(closestStationIndex);
-      }
-    } else {
-      // Click sound
-      playStaticNoise(0.08, 0.1);
-    }
-  };
-
-  // --- AI Chatroom Message Generation ---
-
-  const generateChatroomMessages = async (
-    trigger: "user_message" | "ambient" | "seed",
-    userMessage?: string
-  ) => {
-    // Guard against overlapping generations
+  const generateChatroomMessages = async (trigger: "user_message" | "ambient" | "seed", userMessage?: string) => {
     if (isGeneratingChat) return;
     setIsGeneratingChat(true);
-
     try {
-      // Build recent chat context (last 8 messages)
-      const recentChat = chatFeed.slice(-8).map((m) => ({
-        sender: m.sender,
-        text: m.text,
-        isVoicemail: m.isVoicemail,
-      }));
-
+      const recentChat = chatFeed.slice(-8).map((m) => ({ sender: m.sender, text: m.text, isVoicemail: m.isVoicemail }));
       const response = await fetch("/api/chatroom/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          frequency: activeStation.frequency,
-          stationName: activeStation.name,
-          stationMood: activeStation.mood,
-          currentSongTitle: activeSong?.title || "",
-          currentSongArtist: activeSong?.artist || "",
+          frequency: activeStation.frequency, stationName: activeStation.name, stationMood: activeStation.mood,
+          currentSongTitle: activeSong?.title || "", currentSongArtist: activeSong?.artist || "",
           lastDjScript: djScript ? djScript.slice(0, 200) : undefined,
-          recentChat,
-          trigger,
-          userMessage: userMessage || undefined,
-          userNickname: userNickname.trim() || undefined,
-          stationIdx: activeStationIdx,
+          recentChat, trigger, userMessage: userMessage || undefined,
+          userNickname: userNickname.trim() || undefined, stationIdx: activeStationIdx,
           messageCount: trigger === "seed" ? 3 : 2,
         }),
       });
-
       const data = await response.json();
       const newMessages: ChatMessage[] = (data.messages || []).map(
         (m: { sender: string; text: string; avatarSeed: string }, index: number) => ({
-          id: `ai-${Date.now()}-${index}`,
-          sender: m.sender,
-          text: m.text,
-          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          avatarSeed: m.avatarSeed,
+          id: `ai-${Date.now()}-${index}`, sender: m.sender, text: m.text,
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), avatarSeed: m.avatarSeed,
         })
       );
-
-      // Stagger the messages for natural feel
       if (newMessages.length > 0) {
         setChatFeed((prev) => [...prev, newMessages[0]]);
-
         for (let i = 1; i < newMessages.length; i++) {
           await new Promise((resolve) => setTimeout(resolve, 1200 + Math.random() * 1500));
           setChatFeed((prev) => [...prev, newMessages[i]]);
         }
       }
-    } catch (err) {
-      console.error("[chatroom] fetch failed:", err);
-    } finally {
-      setIsGeneratingChat(false);
-    }
+    } catch (err) { console.error("[chatroom] fetch failed:", err); }
+    finally { setIsGeneratingChat(false); }
   };
 
-  // Seed initial AI chat messages when station changes
+  // Seed + ambient chat
   useEffect(() => {
-    // Small delay to let station data settle
-    const timer = setTimeout(() => {
-      generateChatroomMessages("seed");
-      setChatInitialized(true);
-    }, 500);
+    const timer = setTimeout(() => { generateChatroomMessages("seed"); setChatInitialized(true); }, 500);
     return () => clearTimeout(timer);
   }, [activeStationIdx]);
 
-  // Ambient chat loop — virtual users chat unprompted every 18-45 seconds
   useEffect(() => {
     if (!chatInitialized) return;
-
     let ambientTimer: number | null = null;
-
     const scheduleNext = () => {
-      const delay = 18000 + Math.random() * 27000; // 18-45 seconds
+      const delay = 18000 + Math.random() * 27000;
       ambientTimer = window.setTimeout(() => {
-        if (!isDJOnAir && !isGeneratingChat) {
-          generateChatroomMessages("ambient");
-        }
+        if (!isDJOnAir && !isGeneratingChat) generateChatroomMessages("ambient");
         scheduleNext();
       }, delay);
     };
-
     scheduleNext();
-
-    return () => {
-      if (ambientTimer) clearTimeout(ambientTimer);
-    };
+    return () => { if (ambientTimer) clearTimeout(ambientTimer); };
   }, [chatInitialized, activeStationIdx, isDJOnAir, isGeneratingChat]);
 
-  // --- Interaction Submissions ---
+  // ═══════════════════════════════════════════════════════════════════════
+  // CHAT & VOICEMAIL INTERACTIONS
+  // ═══════════════════════════════════════════════════════════════════════
 
-  // Post simple user chat comment — triggers AI-powered virtual user responses
   const handleSendChat = (e: React.FormEvent) => {
     e.preventDefault();
     if (!userMsgInput.trim()) return;
-
     const nickname = userNickname.trim() || "Guest Listener";
     const newMsg: ChatMessage = {
-      id: `chat-${Date.now()}`,
-      sender: nickname,
-      text: userMsgInput.trim(),
+      id: `chat-${Date.now()}`, sender: nickname, text: userMsgInput.trim(),
       timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
       avatarSeed: nickname.toLowerCase(),
     };
-
     setChatFeed((prev) => [...prev, newMsg]);
     const sentMessage = userMsgInput.trim();
     setUserMsgInput("");
-
-    // Trigger AI virtual user responses
     generateChatroomMessages("user_message", sentMessage);
   };
 
-  // Broadcast Call/Voicemail directly on Air!
   const handleSubmitVoicemail = (e: React.FormEvent) => {
     e.preventDefault();
     if (!voicemailBox.trim()) return;
-
     const callerName = userNickname.trim() || "Caller Live";
     const messageText = voicemailBox.trim();
-
-    // Play click sound
     playStaticNoise(0.08, 0.1);
-
-    // 1. Post notification in Chat
-    setChatFeed((prev) => [
-      ...prev,
-      {
-        id: `vm-notif-${Date.now()}`,
-        sender: "SYSTEM STUDIO NOTICE",
-        text: `📞 LIVE CALL IN: Listener "${callerName}" submitted a voicemail! [Message reads: "${messageText}"]. Broadcasting to DJ booth.`,
-        isVoicemail: true,
-        timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-        avatarSeed: "phone",
-      },
-    ]);
-
-    // Clear form
+    setChatFeed((prev) => [...prev, {
+      id: `vm-notif-${Date.now()}`,
+      sender: "SYSTEM STUDIO NOTICE",
+      text: `📞 LIVE CALL IN: Listener "${callerName}" submitted a voicemail! [Message reads: "${messageText}"]. Broadcasting to DJ booth.`,
+      isVoicemail: true,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      avatarSeed: "phone",
+    }]);
     setVoicemailBox("");
-
-    // 2. Instantly interrupt current music and force DJ Claudio to read & respond on air!
-    // This creates an incredibly interactive magic response mechanism.
     const fullVoicemail = `Sent by live listener "${callerName}": "${messageText}"`;
     triggerDJOnAirTransition(fullVoicemail);
   };
 
-  // Generate a personalized playlist from voicemail request and auto-play
+  const fetchQuickPrompts = async () => {
+    if (quickPrompts.length > 0) return;
+    setIsLoadingQuickPrompts(true);
+    try {
+      const res = await fetch("/api/quick-prompts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          weekday: new Date().getDay(), weatherCondition: weather?.condition || "",
+          temperature: weather?.temp ?? null, stationName: activeStation.name, stationMood: activeStation.mood,
+        }),
+      });
+      if (res.ok) { const data = await res.json(); if (data.prompts?.length) setQuickPrompts(data.prompts); }
+    } catch (err) { console.warn("[quick-prompts] fetch failed:", err); }
+    finally { setIsLoadingQuickPrompts(false); }
+  };
+
+  const handlePlayPlaylistTrack = (clickedIdx: number) => {
+    const track = voicemailPlaylist[clickedIdx] as any;
+    if (!track?.available || !track?.audioUrl) return;
+    playStaticNoise(0.08, 0.1);
+    const playableSongs: Song[] = voicemailPlaylist
+      .filter((p: any) => p.available && p.audioUrl)
+      .map((p: any, idx: number) => ({ id: `vm-${Date.now()}-${idx}`, title: p.title, artist: p.artist, duration: p.duration || 240, audioUrl: p.audioUrl }));
+    const playableIndex = playableSongs.findIndex((s) => s.audioUrl === track.audioUrl);
+    setResolvedTracks((prev) => ({ ...prev, [activeStationIdx]: playableSongs }));
+    setCurrentSongIdx(playableIndex >= 0 ? playableIndex : 0);
+    setIsPlaying(true); setIsSmartPlaylistMode(true);
+    if (audioRef.current) {
+      audioRef.current.src = track.audioUrl; audioRef.current.load();
+      audioRef.current.volume = isMuted ? 0 : volume;
+      audioRef.current.play().catch(() => {});
+    }
+  };
+
   const handleGeneratePlaylist = async () => {
     const msg = voicemailBox.trim();
     if (!msg) return;
-
-    setIsGeneratingPlaylist(true);
-    playStaticNoise(0.08, 0.1);
-
+    setIsGeneratingPlaylist(true); playStaticNoise(0.08, 0.1);
     try {
       const res = await fetch("/api/voicemail", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          userMessage: msg,
-          frequency: activeStation.frequency,
-          stationName: activeStation.name,
-          stationMood: activeStation.mood,
-          djPersona: activeStation.name,
-          currentSong: activeSong?.title || "",
+          userMessage: msg, frequency: activeStation.frequency, stationName: activeStation.name,
+          stationMood: activeStation.mood, djPersona: activeStation.name, currentSong: activeSong?.title || "",
+          weekday: new Date().getDay(), weatherCondition: weather?.condition || "", temperature: weather?.temp ?? null,
         }),
       });
-
       if (!res.ok) throw new Error("Voicemail API failed");
       const data = await res.json();
+      if (!data.playlist?.length) { alert("DJ couldn't find matching songs. Try a different request!"); setIsGeneratingPlaylist(false); return; }
 
-      if (!data.playlist?.length) {
-        alert("DJ couldn't find matching songs. Try a different request!");
-        setIsGeneratingPlaylist(false);
-        return;
-      }
-
-      // Map API response to Song[] — only include playable tracks for the station queue
       const playableSongs: Song[] = data.playlist
         .filter((p: any) => p.available && p.audioUrl)
-        .map((p: any, idx: number) => ({
-          id: `vm-${Date.now()}-${idx}`,
-          title: p.title,
-          artist: p.artist,
-          duration: p.duration || 240,
-          audioUrl: p.audioUrl,
-        }));
+        .map((p: any, idx: number) => ({ id: `vm-${Date.now()}-${idx}`, title: p.title, artist: p.artist, duration: p.duration || 240, audioUrl: p.audioUrl }));
 
-      // Store the full playlist (including unavailable) for display
-      setVoicemailPlaylist(data.playlist);
-      setVoicemailDjReply(data.djReply || "");
-      setVoicemailPlaylistName(data.playlistName || "DJ Claudio's Picks");
-      setShowVoicemailResult(true);
+      setVoicemailPlaylist(data.playlist); setVoicemailDjReply(data.djReply || "");
+      setVoicemailPlaylistName(data.playlistName || "DJ Claudio's Picks"); setShowVoicemailResult(true);
 
-      if (!playableSongs.length) {
-        alert("DJ couldn't find playable songs for this request. Try a different mood or artist!");
-        setIsGeneratingPlaylist(false);
-        return;
-      }
+      if (!playableSongs.length) { alert("DJ couldn't find playable songs. Try a different mood!"); setIsGeneratingPlaylist(false); return; }
 
-      // Replace current station's tracks with the playable playlist
       setResolvedTracks((prev) => ({ ...prev, [activeStationIdx]: playableSongs }));
-      setCurrentSongIdx(0);
-      setIsPlaying(true);
+      setCurrentSongIdx(0); setIsPlaying(true); setIsSmartPlaylistMode(true); setSmartPlaylistQuery(msg);
 
-      // Immediately set audio src and start playing (don't wait for React re-render cycle)
       if (audioRef.current && playableSongs[0]?.audioUrl) {
-        audioRef.current.src = playableSongs[0].audioUrl;
-        audioRef.current.load();
+        audioRef.current.src = playableSongs[0].audioUrl; audioRef.current.load();
         audioRef.current.volume = isMuted ? 0 : volume;
         audioRef.current.play().catch((err) => console.warn("[audio] autoplay blocked:", err.message));
       }
 
-      // Post to chat
       const callerName = userNickname.trim() || "Anonymous";
-      setChatFeed((prev) => [
-        ...prev,
-        {
-          id: `vm-playlist-${Date.now()}`,
-          sender: "SYSTEM STUDIO NOTICE",
-          text: `🎵 PLAYLIST GENERATED for "${callerName}": "${data.playlistName}" (${playableSongs.length}/${data.playlist.length} playable). DJ Claudio is introducing your mix now!`,
-          isVoicemail: true,
-          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-          avatarSeed: "music",
-        },
-      ]);
-
+      setChatFeed((prev) => [...prev, {
+        id: `vm-playlist-${Date.now()}`, sender: "SYSTEM STUDIO NOTICE",
+        text: `🎵 PLAYLIST GENERATED for "${callerName}": "${data.playlistName}" (${playableSongs.length}/${data.playlist.length} playable). DJ Claudio is introducing your mix now!`,
+        isVoicemail: true, timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }), avatarSeed: "music",
+      }]);
       setVoicemailBox("");
 
-      // DJ introduces the playlist
       const introText = data.djReply || "Hey there! Here's a special playlist just for you.";
-      setDjScript(introText);
-      setDjMoodText(data.playlistName || "Custom Mix");
+      setDjScript(introText); setDjMoodText(data.playlistName || "Custom Mix");
+      setDjIntroText(introText);
       setTrackIntro(`Now playing: ${data.introTrack || playableSongs[0]?.title || ""}`);
 
-      // Slight delay to let audio src update, then DJ speaks
       setTimeout(() => {
         setIsDJOnAir(true);
-        if (audioRef.current) {
-          audioRef.current.volume = volume * 0.15;
-        }
+        if (audioRef.current) audioRef.current.volume = volume * 0.15;
         speakScriptOutLoud(introText, () => {
-          // After DJ finishes, resume music
-          setIsDJOnAir(false);
-          setDjSubtitle("");
-          setSubtitleTypedIndex(0);
-          if (audioRef.current) {
-            audioRef.current.volume = isMuted ? 0 : volume;
-            audioRef.current.play().catch(() => {});
-          }
+          setIsDJOnAir(false); setDjSubtitle(""); setSubtitleTypedIndex(0);
+          if (audioRef.current) { audioRef.current.volume = isMuted ? 0 : volume; audioRef.current.play().catch(() => {}); }
         });
       }, 800);
-
-    } catch (err) {
-      console.error("[voicemail] playlist generation failed:", err);
-      alert("Failed to generate playlist. Please try again.");
-    } finally {
-      setIsGeneratingPlaylist(false);
-    }
+    } catch (err) { console.error("[voicemail] playlist generation failed:", err); alert("Failed to generate playlist. Please try again."); }
+    finally { setIsGeneratingPlaylist(false); }
   };
 
+  // ═══════════════════════════════════════════════════════════════════════
+  // LOGIN HANDLERS
+  // ═══════════════════════════════════════════════════════════════════════
+
+  const handleTriggerLogin = (platform: LoginPlatform) => { setActivePlatform(platform); };
+  const handleLoginSuccess = (platform: "netease" | "qq", nickname: string) => {
+    setLoginState((prev) => ({ ...prev, [platform]: { loggedIn: true, nickname, avatar: "", isVip: true } }));
+    setActivePlatform(null);
+  };
+  const handleLogout = (platform: "netease" | "qq") => {
+    setLoginState((prev) => ({ ...prev, [platform]: { loggedIn: false, nickname: "", avatar: "", isVip: false } }));
+  };
+  const handleDirectEnter = () => { setView("tuner"); };
+
+  // Wire LoginScreen to real endpoints
+  const handleRealLogin = (platform: LoginPlatform) => {
+    if (platform === "netease") window.location.href = "/login";
+    else if (platform === "qq") window.location.href = "/qq-login";
+  };
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // ADAPTER: Station → StationUIData for new components
+  // ═══════════════════════════════════════════════════════════════════════
+
+  const stationUIData: StationUIData = stationToUIData(activeStation, activeSong, djIntroText || undefined);
+
+  // ═══════════════════════════════════════════════════════════════════════
+  // RENDER
+  // ═══════════════════════════════════════════════════════════════════════
+
+  // ── Login View ──────────────────────────────────────────────────────
+  if (view === "login") {
+    return (
+      <>
+        <LoginScreen
+          loginState={loginState}
+          onTriggerLogin={handleRealLogin}
+          onDirectEnter={handleDirectEnter}
+          onLogout={handleLogout}
+        />
+        <LoginModal
+          platform={activePlatform}
+          onClose={() => setActivePlatform(null)}
+          onLoginSuccess={handleLoginSuccess}
+        />
+      </>
+    );
+  }
+
+  // ── Main Tuner View ─────────────────────────────────────────────────
   return (
-    <div id="application-root" className="min-h-screen bg-[#EBEBEB] text-[#222222] select-none pb-12 font-sans overflow-x-hidden relative">
-      
-      {/* HEADER SECTION IN BRAUN DESIGN */}
-      <header id="header" className="max-w-7xl mx-auto w-full px-6 py-8 flex justify-between items-start border-b border-[#CCCCCC] mb-12 relative z-10">
-        <div>
-          <h1 className="text-xs font-bold tracking-[0.2em] uppercase text-[#777777] font-sans">Phantom Audio Systems</h1>
-          <h2 className="text-2xl font-light tracking-tight text-[#222222] mt-1 font-sans">
-            FM Stereo Tuner <span className="font-semibold text-[#FF5F00]">Model FM-801</span>
-          </h2>
+    <div id="application-root" className="min-h-screen bg-[#0A0A0A] text-[#F5F5F0] select-none overflow-x-hidden relative font-sans">
+      {/* Background patterns */}
+      <div className="fixed inset-0 pointer-events-none opacity-35 editorial-glow-radial" />
+      <div className="fixed inset-0 pointer-events-none opacity-30 editorial-grid" />
+
+      {/* ═════ HEADER ═════ */}
+      <header className="w-full max-w-7xl mx-auto border-b border-[rgba(255,255,255,0.06)] pb-3 flex flex-col md:flex-row items-center justify-between gap-3 z-10 relative px-4 md:px-6 pt-4">
+        <div className="flex items-center gap-4">
+          <button
+            onClick={() => setView("login")}
+            className="p-3 bg-[#111111] border border-[rgba(255,255,255,0.06)] rounded-lg hover:bg-[#181818] text-stone-400 hover:text-[#FF4D00] transition-all cursor-pointer active:scale-95 shadow-md flex items-center justify-center hover:border-[#FF4D00]/20"
+            title="Return to login page"
+          >
+            <ArrowLeft size={16} />
+          </button>
+          <div>
+            <span className="font-serif text-[10px] tracking-[0.25em] text-stone-500 font-bold block mb-0.5">Phantom Audio Systems</span>
+            <h1 className="font-sans text-xl font-black text-[#F5F5F0] tracking-tight">FM Stereo Tuner <span className="text-[#FF4D00]">Model FM-801</span></h1>
+          </div>
         </div>
-        <div className="flex items-center gap-6">
+
+        <div className="flex flex-wrap items-center justify-center gap-3">
           <button
             onClick={() => setIsAboutOpen(true)}
-            className="text-xs bg-[#F5F5F5] hover:bg-[#EAEAEA] border border-[#CCCCCC] text-[#444444] transition-all font-mono py-1.5 px-3.5 rounded-sm flex items-center gap-1 shadow-sm cursor-pointer"
+            className="px-3.5 py-1.5 bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded text-xs font-serif font-bold text-stone-400 hover:text-[#FF4D00] hover:bg-[#1c1c1c] transition-all flex items-center gap-1.5 cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#FF5F00]" />
-            WHAT IS THIS?
+            <Sparkles className="w-3.5 h-3.5 text-[#FF4D00]" /> ABOUT
           </button>
-          
-          <div className="flex flex-col items-end">
-            <div className="flex space-x-3 mb-1">
-              {/* Glowing On Air LED Bulb */}
-              <div 
-                className={`w-3 h-3 rounded-full transition-all duration-500 ${
-                  isDJOnAir 
-                    ? "bg-[#FF5F00] shadow-[0_0_8px_rgba(255,95,0,0.8)]" 
-                    : "bg-[#CCCCCC]"
-                }`} 
-              />
-              <div 
-                className={`w-3 h-3 rounded-full transition-all duration-500 ${
-                  isPlaying ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.5)]" : "bg-[#CCCCCC]"
-                }`} 
-              />
+
+          <div className="px-3.5 py-1.5 bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded text-xs font-bold flex items-center gap-2">
+            <div className="w-2.5 h-2.5 rounded-full bg-[#FF4D00] shadow-[0_0_6px_#FF4D00]" />
+            <span className="text-stone-300">Active: <strong className="text-[#FF4D00]">{userNickname.trim() || "Listener"}</strong></span>
+          </div>
+
+          <div className="flex items-center gap-4 px-4 py-2 bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded text-xs font-bold">
+            <div className="flex items-center gap-2">
+              <span className={`h-2 w-2 rounded-full ${isDJOnAir ? "bg-[#FF4D00] shadow-[0_0_8px_#FF4D00]" : "bg-stone-700"}`} />
+              <span className="text-stone-400 text-[9px] tracking-widest font-extrabold">ON-AIR</span>
             </div>
-            <span className="text-[9px] uppercase tracking-widest font-bold text-[#999999] font-mono">
-              On-Air / Power
-            </span>
+            <div className="h-3 w-[1px] bg-stone-700" />
+            <div className="flex items-center gap-2">
+              <span className={`h-2 w-2 rounded-full ${isPlaying ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.8)] animate-pulse" : "bg-stone-700"}`} />
+              <span className="text-stone-400 text-[9px] tracking-widest font-extrabold">POWER</span>
+            </div>
           </div>
         </div>
       </header>
 
-      {/* MAIN LAYOUT */}
-      <main id="main-section" className="max-w-7xl mx-auto px-4 md:px-6 mt-8 grid grid-cols-1 lg:grid-cols-12 gap-8 relative z-10">
-        
-        {/* LEFT COLUMN: THE PHYSICAL VINTAGE RADIO CONSOLE */}
-        <div id="retro-console-layout" className="lg:col-span-7 flex flex-col gap-6">
-          
-          <div className="bg-[#F0F0F0] border border-[#CCCCCC] rounded-md p-6 shadow-md relative overflow-hidden flex flex-col justify-between gap-6 font-sans text-[#222222]">
+      {/* ═════ MAIN TWO-COLUMN LAYOUT ═════ */}
+      <main className="flex-1 w-full max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-5 my-4 z-10 relative px-4 md:px-6">
 
-            {/* DYNAMIC RADIO TUNER VIEWPORT (DIAL SCALE MECHANISM) */}
-            <div>
-              <div id="retro-radio-dashboard" className="relative bg-[#DEDEDE] border border-[#CCCCCC] rounded-sm h-48 flex items-end px-12 pb-6 overflow-hidden shadow-inner w-full">
-                <div className="absolute top-0 left-0 w-full h-full bg-gradient-to-b from-[#0000000a] to-transparent pointer-events-none"></div>
-                
-                {/* Dial Scale Tick graduation marks */}
-                <div className="flex w-full justify-between items-end relative z-10 px-4">
-                  <div className="flex flex-col items-center">
-                    <div className="h-16 w-[1px] bg-[#777777] mb-2"></div>
-                    <span className="text-[10px] font-bold text-[#666666] font-mono">88</span>
-                  </div>
-                  <div className="flex flex-col items-center opacity-40">
-                    <div className="h-8 w-[1px] bg-[#999999] mb-2"></div>
-                  </div>
-                  <div className="flex flex-col items-center">
-                    <div className="h-16 w-[1px] bg-[#777777] mb-2"></div>
-                    <span className="text-[10px] font-bold text-[#666666] font-mono">92</span>
-                  </div>
-                  <div className="flex flex-col items-center opacity-40">
-                    <div className="h-8 w-[1px] bg-[#999999] mb-2"></div>
-                  </div>
-                  <div className="flex flex-col items-center">
-                    <div className="h-24 w-[1px] bg-[#777777] mb-2"></div>
-                    <span className="text-[10px] font-bold text-[#666666] font-mono">96</span>
-                  </div>
-                  <div className="flex flex-col items-center opacity-40">
-                    <div className="h-8 w-[1px] bg-[#999999] mb-2"></div>
-                  </div>
-                  <div className="flex flex-col items-center">
-                    <div className="h-16 w-[1px] bg-[#777777] mb-2"></div>
-                    <span className="text-[10px] font-bold text-[#666666] font-mono">100</span>
-                  </div>
-                  <div className="flex flex-col items-center opacity-40">
-                    <div className="h-8 w-[1px] bg-[#999999] mb-2"></div>
-                  </div>
-                  <div className="flex flex-col items-center">
-                    <div className="h-24 w-[1px] bg-[#777777] mb-2"></div>
-                    <span className="text-[10px] font-bold text-[#666666] font-mono">104</span>
-                  </div>
-                  <div className="flex flex-col items-center opacity-40">
-                    <div className="h-8 w-[1px] bg-[#999999] mb-2"></div>
-                  </div>
-                  <div className="flex flex-col items-center">
-                    <div className="h-16 w-[1px] bg-[#777777] mb-2"></div>
-                    <span className="text-[10px] font-bold text-[#666666] font-mono">108</span>
-                  </div>
-                </div>
+        {/* ═══ LEFT COLUMN: ANALOG HARDWARE ═══ */}
+        <div className="lg:col-span-6 space-y-5">
 
-                {/* Sweeping analog needle corresponding to frequency */}
-                <div 
-                  className="absolute bottom-0 w-[3px] h-[160px] bg-[#FF5F00] shadow-[0_0_12px_rgba(255,95,0,0.5)] z-20 transition-all duration-300"
-                  style={{ left: `calc(${((tuningFrequency - 85.0) / (110.0 - 85.0)) * 100}% - 1.5px)` }}
-                />
-              </div>
+          {/* A. Station Dial */}
+          <StationDial
+            stations={STATIONS.map((st) => stationToUIData(st, undefined))}
+            currentStation={stationUIData}
+            onStationSelect={(s) => tuneToStation(STATIONS.findIndex((st) => st.frequency === s.frequency))}
+          />
 
-              {/* Station feedback info beneath scale */}
-              <div className="mt-4 flex justify-between items-center px-1">
-                <div className="flex items-baseline space-x-2">
-                  <span className="text-5xl font-light tracking-tighter text-[#111111] font-mono tabular-nums">
-                    {tuningFrequency.toFixed(1)}
-                  </span>
-                  <span className="text-xl font-medium text-[#777777] font-mono">MHz</span>
-                </div>
-                <div className="text-right">
-                  <p className="text-[10px] uppercase tracking-wider font-bold text-[#999999] font-mono">Current Station</p>
-                  <p className="text-sm font-semibold text-[#222222] truncate max-w-[260px] font-sans">
-                    {isTuning ? "Tuning radio frequency..." : activeStation.name}
-                  </p>
-                </div>
-              </div>
+          {/* B. Cassette Tape Deck */}
+          <CassetteTape
+            isPlaying={isPlaying && !isDJOnAir}
+            onPlayToggle={handlePlayPause}
+            onStop={() => { if (audioRef.current) { audioRef.current.pause(); } setIsPlaying(false); }}
+            trackName={isTuning ? "Tuning Noise" : activeSong.title}
+            artistName={isTuning ? "Static Signal" : activeSong.artist}
+          />
+        </div>
+
+        {/* ═══ RIGHT COLUMN: CONTENT & SOCIAL ═══ */}
+        <div className="lg:col-span-6 space-y-5">
+
+          {/* A. DJ Transcript / Telemetry Monologue */}
+          <div className="bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded-lg p-4 shadow-xl relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#FF4D00]/20 to-transparent" />
+            <div className="flex items-center justify-between border-b border-[rgba(255,255,255,0.06)] pb-2 mb-3">
+              <span className="font-mono text-[9px] tracking-[0.15em] text-stone-400 font-extrabold flex items-center gap-2">
+                <Radio size={12} className="text-[#FF4D00] animate-pulse" />
+                On-Air Transcript
+              </span>
+              <span className="font-mono text-[8px] text-stone-500 font-bold tracking-widest">AI Stream</span>
             </div>
-
-            {/* AI HOST MONOLOGUE LCD (SUBTITLE BOX) */}
-            <div className="bg-[#EAEAEA] border border-[#CCCCCC] rounded-sm p-4 shadow-inner relative">
-              <div className="text-[9px] font-mono text-[#777777] uppercase tracking-wider mb-2 flex items-center gap-1">
-                <Headphones className="w-3 h-3 text-[#FF5F00]" /> Live Telemetry Monologues: On-Air Transcript
+            <div className="bg-[#070707] text-[#F5F5F0] rounded-md p-3 font-serif text-xs h-24 overflow-y-auto leading-relaxed shadow-inner border border-[rgba(255,255,255,0.04)] custom-scrollbar">
+              <div className="text-[#FF4D00] text-[9px] font-black border-b border-[rgba(255,255,255,0.04)] pb-1 mb-2 tracking-widest flex justify-between font-mono">
+                <span className="flex items-center gap-1">🎤 DJ Claudio</span>
+                <span className="animate-pulse">● Live</span>
               </div>
-              
-              <div className="bg-[#F0F0F0] rounded-sm border border-[#D5D5D5] p-3 min-h-[64px] flex flex-col justify-center">
-                {isGeneratingScript ? (
-                  <p className="text-xs font-mono text-[#FF5F00] animate-pulse tracking-wide italic">
-                    📡 Receiving synthesized broadcast stream from Phantom studio...
-                  </p>
-                ) : isDJOnAir ? (
-                  <div id="live-captions" className="font-mono text-xs text-[#222222] leading-relaxed max-h-[85px] overflow-y-auto">
-                    <span>{djSubtitle}</span>
-                    <span className="inline-block w-1.5 h-3 bg-[#FF5F00] ml-0.5 animate-pulse" />
-                  </div>
-                ) : (
-                  <p className="text-xs font-mono text-[#888888] tracking-wide select-none">
-                    Tuner idle. Monologues capture when studio triggers Live Voice Transition.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* CASSETTE TAPE PLAYBACK COMPONENT */}
-            <div id="retro-tape-reels" className="w-full">
-              <TapePlayer
-                isPlaying={isPlaying && !isDJOnAir}
-                accentColor={activeStation.accentClass}
-                tapeLabel={isTuning ? "TUNING NOISE" : activeSong.title}
-                artistLabel={isTuning ? "STATIC SIGNAL" : activeSong.artist}
-              />
-            </div>
-
-            {/* MAIN COMPONENT SLIDERS & CONTROLS BENTO BOARD */}
-            <div className="border-t border-[#CCCCCC] pt-6 grid grid-cols-1 md:grid-cols-5 gap-6">
-              
-              {/* Main controls (Power / Play / Next) */}
-              <div className="space-y-4">
-                <label className="text-[10px] uppercase font-bold text-[#999999] tracking-widest block font-mono">
-                  Main Playback
-                </label>
-                <div className="flex space-x-3">
-                  <button 
-                    onClick={handlePlayPause}
-                    title={isPlaying ? "Pause Stream" : "Start Playback"}
-                    className={`w-12 h-12 rounded-full border-2 flex items-center justify-center transition-all cursor-pointer active:scale-95 ${
-                      isPlaying 
-                        ? "border-[#111111] bg-[#111111] text-white shadow-md hover:bg-neutral-800" 
-                        : "border-[#CCCCCC] bg-[#F5F5F5] text-[#444444] shadow-sm hover:bg-[#EAEAEA]"
-                    }`}
-                  >
-                    {isPlaying ? <Pause className="w-5 h-5" /> : <Play className="w-5 h-5 ml-0.5" />}
-                  </button>
-
-                  <button 
-                    onClick={handleSkipForward}
-                    title="Transition / Ask DJ Speak"
-                    className="w-12 h-12 rounded-full border-2 border-[#CCCCCC] bg-[#F5F5F5] text-[#444444] shadow-sm hover:bg-[#EAEAEA] flex items-center justify-center transition-all cursor-pointer active:scale-95"
-                  >
-                    <SkipForward className="w-4 h-4 text-[#FF5F00]" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Preset buttons */}
-              <div className="space-y-4">
-                <label className="text-[10px] uppercase font-bold text-[#999999] tracking-widest block font-mono">
-                  FM Presets
-                </label>
-                <div className="grid grid-cols-2 gap-2 max-w-[160px]">
-                  {STATIONS.map((st, idx) => (
-                    <button
-                      key={st.frequency}
-                      onClick={() => tuneToStation(idx)}
-                      className={`h-8 text-[11px] font-bold border rounded-sm transition-colors cursor-pointer ${
-                        activeStationIdx === idx
-                          ? "border-[#111111] bg-[#111111] text-white"
-                          : "border-[#CCCCCC] bg-[#F5F5F5] text-[#444444] hover:bg-[#DDD]"
-                      }`}
-                    >
-                      P{idx + 1}: {st.frequency}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Slide toggles (Audio Mode switches) */}
-              <div className="space-y-4">
-                <label className="text-[10px] uppercase font-bold text-[#999999] tracking-widest block font-mono">
-                  Audio Mode
-                </label>
-                <div className="flex items-center space-x-6">
-                  {/* Stereo slide switch */}
-                  <div
-                    className="flex flex-col items-center cursor-pointer"
-                    onClick={() => playStaticNoise(0.08, 0.1)}
-                    title="Click to toggle static filter"
-                  >
-                    <div className="w-6 h-12 bg-[#D1D1D1] rounded-full p-1 relative shadow-inner">
-                      <div className="w-4 h-4 bg-white rounded-full shadow-md transition-all duration-300 translate-y-6"></div>
-                    </div>
-                    <span className="text-[9px] mt-2 font-bold text-[#777777] font-sans">STEREO</span>
-                  </div>
-
-                  {/* Mute slide switch */}
-                  <div
-                    className="flex flex-col items-center cursor-pointer"
-                    onClick={handleMuteBtn}
-                    title="Toggle audio mute state"
-                  >
-                    <div className={`w-6 h-12 bg-[#D1D1D1] rounded-full p-1 relative shadow-inner transition-colors duration-300 ${isMuted ? "bg-[#FF5F00]/30" : ""}`}>
-                      <div className={`w-4 h-4 bg-white rounded-full shadow-md transition-all duration-300 ${isMuted ? "translate-y-6" : "translate-y-0"}`}></div>
-                    </div>
-                    <span className="text-[9px] mt-2 font-bold text-[#777777] font-sans">MUTE</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* DJ Voice Selector */}
-              <div className="space-y-4">
-                <label className="text-[10px] uppercase font-bold text-[#999999] tracking-widest block font-mono">
-                  DJ Voice
-                </label>
-                <div className="relative">
-                  <select
-                    value={djVoice}
-                    onChange={(e) => {
-                      setDjVoice(e.target.value);
-                      playStaticNoise(0.08, 0.1);
-                    }}
-                    className="w-full bg-white border border-[#CCCCCC] rounded-sm text-[11px] py-2 px-2.5 text-[#222222] font-mono focus:ring-1 focus:ring-[#FF5F00] focus:border-[#FF5F00] outline-none cursor-pointer appearance-none"
-                  >
-                    {DJ_VOICES.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.label} — {v.desc}
-                      </option>
-                    ))}
-                  </select>
-                  <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none">
-                    <ChevronRight className="w-3 h-3 text-[#999999] rotate-90" />
-                  </div>
-                </div>
-                <p className="text-[8px] font-mono text-[#AAAAAA] leading-tight">
-                  {DJ_VOICES.find((v) => v.id === djVoice)?.desc}
+              {isGeneratingScript ? (
+                <p className="text-[11px] text-[#FF4D00] animate-pulse tracking-wide italic">
+                  📡 Receiving broadcast stream...
                 </p>
-              </div>
+              ) : isDJOnAir ? (
+                <div className="text-stone-300 font-semibold leading-relaxed">
+                  <span>{djSubtitle}</span>
+                  <span className="inline-block w-1.5 h-3 bg-[#FF4D00] ml-0.5 animate-pulse" />
+                </div>
+              ) : (
+                <p className="text-stone-500 tracking-wide select-none text-[11px]">Tuner idle — monologue captures when studio triggers Live Voice.</p>
+              )}
+            </div>
+          </div>
 
-              {/* Master volume rotary dial knob */}
-              <div className="space-y-4 flex flex-col items-end">
-                <label className="text-[10px] uppercase font-bold text-[#999999] tracking-widest block font-mono">
-                  Master Volume
-                </label>
-                <div className="flex flex-col items-center mr-1">
-                  <div 
-                    className="w-16 h-16 rounded-full border-4 border-[#CCCCCC] bg-[#F3F3F3] flex items-center justify-center relative shadow-sm cursor-pointer select-none"
-                    onClick={() => {
-                      setVolume((prev) => (prev >= 1 ? 0 : parseFloat((prev + 0.1).toFixed(1))));
-                    }}
-                    title="Click to click knob or use slider below"
-                  >
-                    <div 
-                      className="absolute w-1 bg-[#444444] rounded-full"
-                      style={{ 
-                        transform: `rotate(${-135 + volume * 270}deg)`,
-                        transformOrigin: '50% 100%',
-                        height: '18px',
-                        width: '2px',
-                        top: '4px',
-                        left: 'calc(50% - 1px)',
-                      }}
-                    />
-                    <div className="text-[9px] font-bold text-[#888888] tabular-nums mt-4">
-                      {Math.round(volume * 100)}%
+          {/* B. Station Tracklist */}
+          <div className="bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded-lg p-4 shadow-xl relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#FF4D00]/20 to-transparent" />
+            <div className="flex items-center justify-between border-b border-[rgba(255,255,255,0.06)] pb-2 mb-3">
+              <span className="font-mono text-[9px] tracking-[0.15em] text-stone-400 font-extrabold flex items-center gap-2">
+                <Disc3 size={12} className="text-[#FF4D00] animate-spin-slow" />
+                Playlist · {stationSongs.length} tracks
+              </span>
+              <span className="font-mono text-[8px] text-stone-500 font-bold tracking-widest truncate max-w-[120px]">{activeStation.mood}</span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-36 overflow-y-auto custom-scrollbar pr-1">
+              {stationSongs.map((track, idx) => {
+                const isActive = activeSong?.title === track.title;
+                return (
+                  <button key={idx} onClick={() => { setCurrentSongIdx(idx); setIsPlaying(true); }}
+                    className={`flex items-center justify-between text-left p-1.5 rounded-md border text-[11px] cursor-pointer transition-all ${
+                      isActive ? "bg-[#FF4D00]/10 border-[#FF4D00]/35 text-[#F5F5F0]" : "bg-[#090909] border-[rgba(255,255,255,0.03)] text-stone-400 hover:text-white hover:border-stone-800"
+                    }`}>
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span className={`font-mono text-[8px] font-bold ${isActive ? "text-[#FF4D00]" : "text-stone-600"}`}>{(idx + 1).toString().padStart(2, "0")}</span>
+                      <div className="truncate">
+                        <span className={`font-medium block truncate ${isActive ? "text-[#FF4D00]" : ""}`}>{track.title}</span>
+                        <span className="text-[9px] text-stone-500 font-mono block truncate">{track.artist}</span>
+                      </div>
                     </div>
+                    {isActive && <span className="text-[8px] font-mono font-black text-[#FF4D00] shrink-0 ml-1">● ON</span>}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* C. Chatroom & Voicemail Tabbed Panel */}
+          <div className="bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded-lg shadow-xl overflow-hidden flex flex-col min-h-[360px] relative">
+            <div className="absolute top-0 left-0 w-full h-[1px] bg-gradient-to-r from-transparent via-[#FF4D00]/20 to-transparent" />
+            <div className="flex border-b border-[rgba(255,255,255,0.06)] bg-[#070707] text-xs font-mono font-bold">
+              <button onClick={() => setActiveTab("chat")}
+                className={`flex-1 py-3 px-3 flex items-center justify-center gap-2 transition-all duration-300 cursor-pointer text-[11px] ${activeTab === "chat" ? "bg-[#111111] border-t-2 border-[#FF4D00] text-[#F5F5F0]" : "text-stone-500 hover:text-stone-300"}`}>
+                <MessageSquare size={12} /> Chatroom
+              </button>
+              <button onClick={() => setActiveTab("call")}
+                className={`flex-1 py-3 px-3 flex items-center justify-center gap-2 transition-all duration-300 cursor-pointer text-[11px] ${activeTab === "call" ? "bg-[#111111] border-t-2 border-[#FF4D00] text-[#F5F5F0]" : "text-stone-500 hover:text-stone-300"}`}>
+                <Mic size={12} /> Voicemail
+              </button>
+            </div>
+
+            <div className="flex-1 p-4 overflow-y-auto bg-[#111111] custom-scrollbar flex flex-col justify-between">
+              {activeTab === "chat" ? (
+                <div className="flex flex-col h-full justify-between gap-3">
+                  <div id="chat-messages-scroll" className="space-y-2 overflow-y-auto max-h-[200px] pr-1 flex-1 custom-scrollbar">
+                    {chatFeed.map((msg) => {
+                      const isSystem = msg.sender.includes("SYSTEM") || msg.sender.includes("NOTICE");
+                      const isClaudio = msg.sender.includes("DJ");
+                      let bgBubble = "bg-[#090909] border border-[rgba(255,255,255,0.03)]";
+                      let senderColor = "text-stone-400";
+                      if (isSystem) { bgBubble = "bg-[#1a0f08] border border-[#FF4D00]/20"; senderColor = "text-[#FF4D00] font-bold"; }
+                      else if (isClaudio) { bgBubble = "bg-[#090909] border-l-2 border-l-[#FF4D00] border-[rgba(255,255,255,0.03)]"; senderColor = "text-[#FF4D00] font-bold"; }
+                      return (
+                        <div key={msg.id} className={`text-xs p-3 rounded-md ${bgBubble} hover:border-stone-800 transition-colors`}>
+                          <div className="flex justify-between items-baseline mb-1">
+                            <strong className={`font-mono font-black text-[10px] tracking-wider ${senderColor}`}>{msg.sender}</strong>
+                            <span className="font-mono text-[9px] text-stone-500 font-bold">{msg.timestamp}</span>
+                          </div>
+                          <p className="text-stone-300 font-sans text-[11px] leading-relaxed">{msg.text}</p>
+                        </div>
+                      );
+                    })}
                   </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    value={volume}
-                    onChange={(e) => setVolume(parseFloat(e.target.value))}
-                    className="w-16 h-1 mt-2.5 cursor-pointer accent-[#FF5F00]"
-                  />
+                  {isGeneratingChat && (
+                    <div className="flex items-center gap-2 text-[10px] text-stone-500 px-1 py-1 font-serif">
+                      <ChatroomTyping /> <span>Listeners typing...</span>
+                    </div>
+                  )}
+                  <form onSubmit={handleSendChat} className="flex gap-2 border-t border-[rgba(255,255,255,0.05)] pt-3 mt-auto shrink-0">
+                    <input type="text" placeholder="Nickname..." value={userNickname} onChange={(e) => setUserNickname(e.target.value)} maxLength={16}
+                      className="w-1/4 min-w-[70px] bg-[#070707] border border-[rgba(255,255,255,0.08)] rounded-md px-3 py-2 text-xs focus:outline-none focus:border-[#FF4D00]/50 text-[#F5F5F0] placeholder-stone-600 transition-colors" />
+                    <input type="text" placeholder="Compose a witty comment..." value={userMsgInput} onChange={(e) => setUserMsgInput(e.target.value)} maxLength={100}
+                      className="flex-1 bg-[#070707] border border-[rgba(255,255,255,0.08)] rounded-md px-3 py-2 text-xs focus:outline-none focus:border-[#FF4D00]/50 text-[#F5F5F0] placeholder-stone-600 transition-colors" />
+                    <button type="submit" className="px-4 bg-[#FF4D00] hover:bg-[#FF6A2E] text-[#0A0A0A] rounded-md text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer font-mono tracking-wider shadow-md">
+                      <Send size={11} /> Send
+                    </button>
+                  </form>
                 </div>
-              </div>
+              ) : (
+                /* Voicemail / Broadcast tab */
+                <div className="flex-1 flex flex-col justify-between overflow-hidden">
+                  <div className="flex-1 space-y-3 overflow-y-auto pr-1 custom-scrollbar">
+                    <div className="bg-[#1a0f08] p-4 border border-[#FF4D00]/20 rounded-md">
+                      <h3 className="text-xs font-bold text-[#FF4D00] flex items-center gap-1.5 tracking-wide font-serif">
+                        <Sparkles className="w-4 h-4 text-[#FF4D00]" /> AI Smart Playlist
+                      </h3>
+                      <p className="text-stone-400 text-xs mt-1.5 leading-relaxed">
+                        Tell DJ Claudio what mood you're in, and he'll craft a personalized playlist just for you — using real music from Netease Cloud Music, QQ Music & YouTube.
+                      </p>
+                    </div>
 
-            </div>
+                    {/* Voicemail Playlist Result */}
+                    {showVoicemailResult && voicemailPlaylist.length > 0 && (
+                      <div className="bg-[#0A0A0A] border border-[rgba(255,255,255,0.06)] rounded-md overflow-hidden">
+                        <div className="bg-[#FF4D00] px-4 py-2.5 flex items-center justify-between">
+                          <h3 className="text-xs font-bold text-white tracking-wide flex items-center gap-1.5 font-serif"><Sparkles className="w-3.5 h-3.5" /> {voicemailPlaylistName}</h3>
+                          <button onClick={() => setShowVoicemailResult(false)} className="text-white/70 hover:text-white cursor-pointer"><X className="w-3.5 h-3.5" /></button>
+                        </div>
+                        {voicemailDjReply && (
+                          <div className="px-4 py-2.5 border-b border-[rgba(255,255,255,0.04)] bg-[#1a0f08]">
+                            <p className="text-xs text-stone-400 leading-relaxed">🎤 <span className="text-[#FF4D00] font-bold">DJ Claudio:</span> {voicemailDjReply}</p>
+                          </div>
+                        )}
+                        <div className="divide-y divide-[rgba(255,255,255,0.04)]">
+                          {voicemailPlaylist.map((p: any, idx: number) => (
+                            <div key={idx} className={`px-4 py-2 flex items-center gap-3 group transition-colors ${
+                              isSmartPlaylistMode && p.available && p.audioUrl && activeSong?.audioUrl === p.audioUrl
+                                ? "bg-[#1a0f08] border-l-2 border-l-[#FF4D00]" : p.available ? "bg-[#0A0A0A] hover:bg-[#141414]" : "bg-[#0A0A0A] opacity-50"}`}>
+                              <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold flex-shrink-0 ${p.available ? "bg-[#FF4D00] text-white" : "bg-stone-700 text-stone-500"}`}>{idx + 1}</span>
+                              <div className="flex-1 min-w-0"><p className="text-xs font-medium text-[#F5F5F0] truncate">{p.title}</p><p className="text-[10px] text-stone-500 truncate">{p.artist}</p></div>
+                              {p.available ? (
+                                <>
+                                  <button onClick={() => handlePlayPlaylistTrack(idx)} title="Play this track"
+                                    className="w-6 h-6 rounded-full border border-[rgba(255,255,255,0.08)] bg-[#1c1c1c] hover:bg-[#FF4D00] hover:border-[#FF4D00] text-stone-400 hover:text-white flex items-center justify-center flex-shrink-0 cursor-pointer transition-all opacity-0 group-hover:opacity-100">
+                                    <Play className="w-3 h-3 ml-0.5" />
+                                  </button>
+                                  <span className="text-[9px] text-emerald-500 font-bold flex-shrink-0 font-serif">✓</span>
+                                </>
+                              ) : <span className="text-[9px] text-red-500 flex-shrink-0 font-serif">✗</span>}
+                            </div>
+                          ))}
+                        </div>
+                        <div className="px-4 py-2 bg-[#111111] border-t border-[rgba(255,255,255,0.04)]">
+                          <p className="text-[9px] text-stone-500 font-serif">{voicemailPlaylist.filter((p: any) => p.available).length}/{voicemailPlaylist.length} tracks available</p>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
-            {/* MECHANICAL TUNING FREQUENCY DIAL SLIDER */}
-            <div className="bg-[#EAEAEA] p-4 rounded-sm border border-[#DCDCDC] ">
-              <div className="flex justify-between items-center mb-2">
-                <label className="text-[10px] font-mono text-[#666666] font-bold uppercase tracking-wider flex items-center gap-1">
-                  <Sliders className="w-3 h-3 text-[#FF5F00]" /> Tuning frequency selector
-                </label>
-                <span className="text-[10px] font-mono text-[#888888] font-bold uppercase">85.0 - 110.0 MHz</span>
-              </div>
-
-              {/* Slider Input track */}
-              <div className="relative mt-2">
-                <input
-                  type="range"
-                  min="85.0"
-                  max="110.0"
-                  step="0.1"
-                  value={tuningFrequency}
-                  onChange={handleSliderTuningChange}
-                  className="w-full h-1 bg-[#CCCCCC] rounded-lg appearance-none cursor-pointer accent-[#FF5F00]"
-                />
-                
-                {/* Frequency graduated ruler markers */}
-                <div className="flex justify-between text-[8px] font-mono text-[#777777] font-bold mt-2 px-1 select-none">
-                  <span>85.0</span>
-                  <span>|</span>
-                  <span>90.0</span>
-                  <span>|</span>
-                  <span>95.0</span>
-                  <span>|</span>
-                  <span>100.0</span>
-                  <span>|</span>
-                  <span>105.0</span>
-                  <span>|</span>
-                  <span>110.0</span>
+                  <form onSubmit={handleSubmitVoicemail} className="space-y-3.5 border-t border-[rgba(255,255,255,0.05)] pt-4 mt-4">
+                    <div>
+                      <label className="block text-[10px] text-stone-500 tracking-wider mb-1.5 font-bold font-serif">Broadcast Nickname</label>
+                      <input type="text" placeholder="e.g. Mengxuan, CyberRider" value={userNickname} onChange={(e) => setUserNickname(e.target.value)} maxLength={16} required
+                        className="w-full bg-[#070707] border border-[rgba(255,255,255,0.08)] rounded-md px-2.5 py-1.5 text-xs focus:outline-none focus:border-[#FF4D00]/50 text-[#F5F5F0] font-serif" />
+                    </div>
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-[10px] text-stone-500 tracking-wider font-bold font-serif">On-Air Voicemail Message</label>
+                        <div className="relative">
+                          <button type="button" onClick={() => { const next = !showQuickPrompts; setShowQuickPrompts(next); if (next) fetchQuickPrompts(); }}
+                            className={`text-[9px] font-bold px-2 py-0.5 rounded-sm border transition-all cursor-pointer font-serif ${showQuickPrompts ? "bg-[#FF4D00] text-white border-[#FF4D00]" : "bg-[#0A0A0A] text-stone-500 border-[rgba(255,255,255,0.08)] hover:border-[#FF4D00] hover:text-[#FF4D00]"}`}>⚡ Quick Prompts</button>
+                          {showQuickPrompts && (
+                            <div className="absolute right-0 top-full mt-1 w-72 bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded shadow-lg z-30 overflow-hidden max-h-48 overflow-y-auto custom-scrollbar">
+                              {isLoadingQuickPrompts ? (
+                                <div className="px-3 py-4 text-center"><span className="w-4 h-4 border-2 border-[#FF4D00]/30 border-t-[#FF4D00] rounded-full animate-spin inline-block mr-2 align-middle" /><span className="text-[10px] text-stone-500 font-serif">DJ is thinking...</span></div>
+                              ) : quickPrompts.length > 0 ? (
+                                quickPrompts.map((prompt, i) => (
+                                  <button key={i} type="button" onClick={() => { setVoicemailBox(prompt); setShowQuickPrompts(false); }}
+                                    className="w-full text-left px-3 py-2 text-[11px] text-stone-400 hover:bg-[#1a0f08] hover:text-[#FF4D00] border-b border-[rgba(255,255,255,0.04)] last:border-b-0 transition-colors cursor-pointer leading-relaxed">{prompt}</button>
+                                ))
+                              ) : <div className="px-3 py-3 text-[10px] text-stone-500 text-center font-serif">Failed to load prompts</div>}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      <textarea placeholder="e.g. Can you play some cozy jazz, I am drinking warm tea today..." value={voicemailBox}
+                        onChange={(e) => setVoicemailBox(e.target.value)} maxLength={150} required rows={2}
+                        className="w-full bg-[#070707] border border-[rgba(255,255,255,0.08)] rounded-md p-3 text-xs text-[#F5F5F0] focus:outline-none focus:border-[#FF4D00]/50 resize-none placeholder-stone-700 transition-colors leading-normal" />
+                    </div>
+                    <div className="space-y-2">
+                      <button type="submit"
+                        className="w-full bg-[#FF4D00] hover:bg-[#FF6A2E] disabled:bg-[#FF4D00]/65 text-[#0A0A0A] rounded-md font-sans text-xs font-bold flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer uppercase tracking-wider font-mono active:scale-95 py-3">
+                        <Flame className="w-4 h-4 text-[#0A0A0A]" /> Broadcast Live Over Air
+                      </button>
+                      <button type="button" disabled={isGeneratingPlaylist || !voicemailBox.trim()} onClick={handleGeneratePlaylist}
+                        className={`w-full font-bold py-2.5 rounded-md text-xs shadow-sm transition-all tracking-wider flex items-center justify-center gap-2 cursor-pointer font-serif ${isGeneratingPlaylist || !voicemailBox.trim() ? "bg-stone-700 text-stone-500 cursor-not-allowed" : "bg-[#0A0A0A] border border-[rgba(255,255,255,0.08)] hover:border-[#FF4D00]/50 text-stone-300 hover:text-[#FF4D00]"}`}>
+                        {isGeneratingPlaylist ? (<><RefreshCw className="animate-spin" size={14} /> DJ Is Curating...</>) : (<><Sparkles className="w-4 h-4" /> Generate Smart Playlist</>)}
+                      </button>
+                    </div>
+                  </form>
                 </div>
-              </div>
+              )}
             </div>
-
-            {/* DYNAMIC AUDIO WAVEFORM MODULE */}
-            <div className="w-full">
-              <Visualizer 
-                isPlaying={isPlaying} 
-                isDJOnAir={isDJOnAir} 
-                accentColor={activeStation.accentClass} 
-              />
-            </div>
-
           </div>
         </div>
 
-        {/* RIGHT COLUMN: LISTENER FEED & CALL BOX (BENTO INTERACTIVITY PANEL) */}
-        <div id="listener-collaboration-suite" className="lg:col-span-5 flex flex-col gap-6">
-          
-          <div className="bg-[#F3F3F3] border border-[#CCCCCC] rounded-md shadow-md p-5 flex flex-col h-[670px] overflow-hidden justify-between relative text-[#222222]">
+        {/* ═══ FULL-WIDTH BOTTOM DASHBOARD ═══ */}
+        <div className="lg:col-span-12 bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded-lg p-4 space-y-4 shadow-2xl relative overflow-hidden">
+          <div className="absolute top-0 left-0 w-full h-[2px] bg-gradient-to-r from-transparent via-[#FF4D00]/30 to-transparent" />
 
-            {/* TAB INTERFACE */}
-            <div className="flex border border-[#CCCCCC] mb-4 p-0.5 bg-[#E2E2E2] rounded-sm">
-              <button
-                onClick={() => setActiveTab("chat")}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-sm text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === "chat"
-                    ? "bg-white border border-[#CCCCCC] text-[#111111] shadow-sm"
-                    : "text-[#666666] hover:text-[#111111]"
-                }`}
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                AUDIENCE CHATROOM
-              </button>
-
-              <button
-                onClick={() => setActiveTab("call")}
-                className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-sm text-xs font-bold transition-all cursor-pointer ${
-                  activeTab === "call"
-                    ? "bg-[#FF5F00] text-white shadow-sm"
-                    : "text-[#666666] hover:text-[#FF5F00]"
-                }`}
-              >
-                <Mic className="w-3.5 h-3.5" />
-                voicemail codes
-              </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Column 1: Main Playback */}
+            <div className="flex flex-col h-full justify-between">
+              <span className="font-mono text-[9px] tracking-[0.15em] text-stone-500 font-extrabold mb-2 block">Main Playback</span>
+              <div className="space-y-3 mt-auto">
+                <div className="flex items-center gap-2">
+                  <button onClick={handleSkipBack} title="Previous Track"
+                    className="p-3 bg-[#161616] hover:bg-[#202020] border border-[rgba(255,255,255,0.05)] rounded-md hover:border-[#FF4D00]/20 text-stone-400 hover:text-[#FF4D00] transition-all duration-200 cursor-pointer active:scale-95 flex items-center justify-center flex-1">
+                    <SkipBack size={14} />
+                  </button>
+                  <button onClick={handlePlayPause} title={isPlaying ? "Pause" : "Play"}
+                    className="p-3 bg-[#FF4D00] hover:bg-[#FF6A2E] text-[#0A0A0A] rounded-md transition-all duration-300 cursor-pointer active:scale-95 flex items-center justify-center shadow-[0_0_12px_rgba(255,77,0,0.3)] w-12 shrink-0">
+                    {isPlaying ? <Pause size={15} fill="currentColor" /> : <Play size={15} fill="currentColor" />}
+                  </button>
+                  <button onClick={handleSkipForward} title="Next Track / DJ Speak"
+                    className="p-3 bg-[#161616] hover:bg-[#202020] border border-[rgba(255,255,255,0.05)] rounded-md hover:border-[#FF4D00]/20 text-stone-400 hover:text-[#FF4D00] transition-all duration-200 cursor-pointer active:scale-95 flex items-center justify-center flex-1">
+                    <SkipForward size={14} />
+                  </button>
+                </div>
+                <div className="text-center bg-[#090909] py-1.5 rounded border border-[rgba(255,255,255,0.02)]">
+                  <span className="text-stone-500 font-mono text-[9px] font-bold tracking-widest">
+                    Track {(currentSongIdx + 1).toString().padStart(2, "0")} / {stationSongs.length.toString().padStart(2, "0")}
+                  </span>
+                </div>
+              </div>
             </div>
 
-            {/* TAB CONTENT: GLOBAL FEED CHAT */}
-            {activeTab === "chat" && (
-              <div id="aud-feed" className="flex flex-col justify-between flex-1 overflow-hidden">
-                <div 
-                  id="chat-messages-scroll"
-                  className="flex-1 overflow-y-auto space-y-3 mb-4 pr-1 scrollbar-thin scrollbar-thumb-[#CCCCCC]"
-                >
-                  {chatFeed.map((msg) => {
-                    const isSystem = msg.sender.includes("SYSTEM") || msg.sender.includes("NOTICE");
-                    const isClaudio = msg.sender.includes("DJ");
-                    
-                    let bgBubble = "bg-white border border-[#E0E0E0] text-[#222222]";
-                    let senderColor = "text-[#666666]";
-                    
-                    if (isSystem) {
-                      bgBubble = "bg-[#FFF8F2] border border-[#FFD9C0] text-[#555555]";
-                      senderColor = "text-[#FF5F00] font-bold";
-                    } else if (isClaudio) {
-                      bgBubble = "bg-white border-l-4 border-l-[#FF5F00] border-[#E0E0E0] text-[#222222]";
-                      senderColor = "text-[#FF5F00] font-bold";
-                    }
-
-                    return (
-                      <div 
-                        key={msg.id} 
-                        className={`flex gap-3 text-xs leading-relaxed max-w-[95%] p-3 rounded-sm ${bgBubble}`}
-                      >
-                        {/* Avatar */}
-                        <div className="w-6 h-6 rounded-sm bg-[#EAEAEA] flex items-center justify-center text-[10px] font-mono text-[#555555] flex-shrink-0 border border-[#CCCCCC]">
-                          {isClaudio ? "🎤" : isSystem ? "📞" : msg.sender[0].toUpperCase()}
-                        </div>
-                        <div className="flex-1 overflow-hidden">
-                          <div className="flex items-center justify-between mb-0.5">
-                            <span className={`font-mono text-[10px] ${senderColor}`}>
-                              {msg.sender}
-                            </span>
-                            <span className="text-[9px] font-mono text-[#999999]">{msg.timestamp}</span>
-                          </div>
-                          <p className="font-sans text-neutral-800 font-normal">{msg.text}</p>
-                        </div>
-                      </div>
-                    );
-                  })}
-                  <div ref={chatBottomRef} />
-                </div>
-
-                {/* Listeners typing indicator */}
-                {isGeneratingChat && (
-                  <div className="flex items-center gap-2 text-[10px] font-mono text-[#999999] px-1 py-1">
-                    <ChatroomTyping />
-                    <span>Listeners typing...</span>
-                  </div>
-                )}
-
-                {/* Send general chat input form */}
-                <form id="chat-input-row" onSubmit={handleSendChat} className="flex gap-2 border-t border-[#CCCCCC] pt-3">
-                  <input
-                    type="text"
-                    placeholder="Nickname..."
-                    value={userNickname}
-                    onChange={(e) => setUserNickname(e.target.value)}
-                    maxLength={16}
-                    className="w-1/4 min-w-[70px] bg-white border border-[#CCCCCC] rounded-sm text-xs p-2 focus:ring-1 focus:ring-[#FF5F00] focus:border-[#FF5F00] outline-none text-[#222222] font-mono"
-                  />
-                  <input
-                    type="text"
-                    placeholder="Compose a witty comment..."
-                    value={userMsgInput}
-                    onChange={(e) => setUserMsgInput(e.target.value)}
-                    maxLength={100}
-                    className="flex-1 bg-white border border-[#CCCCCC] rounded-sm text-xs p-2 focus:ring-1 focus:ring-[#FF5F00] focus:border-[#FF5F00] outline-none text-[#222222] font-sans"
-                  />
-                  <button
-                    type="submit"
-                    className="bg-[#111111] hover:bg-[#222222] text-white p-2.5 rounded-sm transition-all shadow-sm cursor-pointer"
-                  >
-                    <Send className="w-3.5 h-3.5" />
+            {/* Column 2: FM Presets */}
+            <div className="flex flex-col h-full justify-between">
+              <span className="font-mono text-[9px] tracking-[0.15em] text-stone-500 font-extrabold mb-3 block">FM Presets</span>
+              <div className="grid grid-cols-2 gap-2 mt-auto">
+                {STATIONS.map((st, idx) => (
+                  <button key={st.frequency} onClick={() => tuneToStation(idx)}
+                    className={`py-2 px-2 rounded font-mono font-bold text-[10px] tracking-tight transition-all duration-300 cursor-pointer border ${
+                      activeStationIdx === idx
+                        ? "bg-[#FF4D00] text-[#0A0A0A] border-[#FF4D00] shadow-[0_0_8px_rgba(255,77,0,0.3)] scale-[1.02]"
+                        : "bg-[#161616] text-stone-400 border-[rgba(255,255,255,0.04)] hover:text-[#FF4D00] hover:border-[#FF4D00]/30 hover:bg-[#1a1a1a]"
+                    }`}>
+                    P{idx + 1}: {st.frequency.toFixed(1)}
                   </button>
-                </form>
+                ))}
               </div>
-            )}
+            </div>
 
-            {/* TAB CONTENT: SEND AIR INDOOR CODES / VOICEMAIL */}
-            {activeTab === "call" && (
-              <div id="voicemail-pad" className="flex-1 flex flex-col justify-between overflow-hidden">
-                <div className="space-y-4 overflow-y-auto pr-1">
-                  <div className="bg-white p-4 border border-[#CCCCCC] rounded-sm">
-                    <h3 className="text-xs font-bold text-[#FF5F00] font-sans flex items-center gap-1.5 uppercase tracking-wide">
-                      <Mic className="w-4 h-4 text-[#FF5F00]" />
-                      Direct AI Radio Broadcast Codes
-                    </h3>
-                    <p className="text-[#555555] text-xs mt-1.5 leading-relaxed">
-                      Write a direct request. Your transcript is dispatched dynamically straight onto Claudio’s desk. Submitting immediately breaks the music track, triggers an on-air sound cue, and forces DJ Claudio to address you by name!
-                    </p>
-                  </div>
+            {/* Column 3: DJ Voice */}
+            <div className="flex flex-col h-full justify-between">
+              <span className="font-mono text-[9px] tracking-[0.15em] text-stone-500 font-extrabold mb-2.5 block">DJ Voice</span>
+              <div className="relative mt-1">
+                <select value={djVoice} onChange={(e) => { setDjVoice(e.target.value); playStaticNoise(0.08, 0.1); }}
+                  className="w-full bg-[#161616] border border-[rgba(255,255,255,0.05)] hover:border-[#FF4D00]/30 rounded-md text-[9px] font-mono font-bold text-[#FF4D00] px-2.5 py-1.5 focus:ring-1 focus:ring-[#FF4D00] focus:border-[#FF4D00] outline-none cursor-pointer appearance-none">
+                  {DJ_VOICES.map((v) => (<option key={v.id} value={v.id}>🔊 {v.label} — {v.desc}</option>))}
+                </select>
+                <div className="absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none"><ChevronRight className="w-3 h-3 text-stone-500 rotate-90" /></div>
+              </div>
+              <div className="flex items-center gap-2 mt-auto pt-2">
+                <span className="font-mono text-[8px] text-stone-500 font-black">Vol</span>
+                <input type="range" min="0" max="1" step="0.05" value={djVolume}
+                  onChange={(e) => setDjVolume(parseFloat(e.target.value))}
+                  className="flex-1 accent-[#FF4D00] bg-stone-850 h-1.5 rounded-full appearance-none cursor-pointer hover:bg-stone-700 transition-colors" />
+                <span className="font-mono text-[10px] text-[#FF4D00] font-bold w-7 text-right">{Math.round(djVolume * 100)}%</span>
+              </div>
+            </div>
 
-                  {/* Smart Playlist Generation Card */}
-                  <div className="bg-[#FFF8F2] p-4 border border-[#FFD9C0] rounded-sm">
-                    <h3 className="text-xs font-bold text-[#FF5F00] font-sans flex items-center gap-1.5 uppercase tracking-wide">
-                      <Sparkles className="w-4 h-4 text-[#FF5F00]" />
-                      AI Smart Playlist
-                    </h3>
-                    <p className="text-[#555555] text-xs mt-1.5 leading-relaxed">
-                      Tell DJ Claudio what mood you’re in, and he’ll craft a personalized playlist just for you — using real music from Netease Cloud Music & YouTube. Instantly plays when ready!
-                    </p>
-                  </div>
-
-                  <div className="bg-[#EAEAEA] p-3 rounded-sm border border-[#CCCCCC] font-mono text-[9px] text-[#666666] text-center uppercase tracking-wider">
-                    ⚡ POWERED BY MOONSHOT + NETEASE CLOUD MUSIC
-                  </div>
-
-                  {/* Voicemail Playlist Result */}
-                  {showVoicemailResult && voicemailPlaylist.length > 0 && (
-                    <div className="bg-white border border-[#CCCCCC] rounded-sm overflow-hidden">
-                      <div className="bg-[#FF5F00] px-4 py-2.5 flex items-center justify-between">
-                        <h3 className="text-xs font-bold text-white font-sans uppercase tracking-wide flex items-center gap-1.5">
-                          <Sparkles className="w-3.5 h-3.5" />
-                          {voicemailPlaylistName}
-                        </h3>
-                        <button
-                          onClick={() => setShowVoicemailResult(false)}
-                          className="text-white/70 hover:text-white cursor-pointer"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      {voicemailDjReply && (
-                        <div className="px-4 py-2.5 border-b border-[#EAEAEA] bg-[#FFF8F2]">
-                          <p className="text-xs text-[#555555] leading-relaxed">
-                            🎤 <span className="text-[#FF5F00] font-bold">DJ Claudio:</span> {voicemailDjReply}
-                          </p>
-                        </div>
-                      )}
-                      <div className="divide-y divide-[#EAEAEA]">
-                        {voicemailPlaylist.map((p: any, idx: number) => (
-                          <div
-                            key={idx}
-                            className={`px-4 py-2 flex items-center gap-3 ${
-                              p.available ? "bg-white" : "bg-[#F5F5F5] opacity-60"
-                            }`}
-                          >
-                            <span className={`w-5 h-5 rounded-full flex items-center justify-center text-[9px] font-bold flex-shrink-0 ${
-                              p.available
-                                ? "bg-[#FF5F00] text-white"
-                                : "bg-[#CCCCCC] text-[#888888]"
-                            }`}>
-                              {idx + 1}
-                            </span>
-                            <div className="flex-1 min-w-0">
-                              <p className="text-xs font-medium text-[#222222] truncate">
-                                {p.title}
-                              </p>
-                              <p className="text-[10px] text-[#888888] truncate">
-                                {p.artist}
-                              </p>
-                            </div>
-                            {p.available ? (
-                              <span className="text-[9px] font-mono text-[#22C55E] font-bold">✓</span>
-                            ) : (
-                              <span className="text-[9px] font-mono text-[#CC0000]">✗</span>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                      <div className="px-4 py-2 bg-[#F9F9F9] border-t border-[#EAEAEA]">
-                        <p className="text-[9px] font-mono text-[#999999]">
-                          {voicemailPlaylist.filter((p: any) => p.available).length}/{voicemailPlaylist.length} tracks available
-                        </p>
-                      </div>
-                    </div>
-                  )}
+            {/* Column 4: Master Volume */}
+            <div className="flex flex-col h-full justify-between">
+              <span className="font-mono text-[9px] tracking-[0.15em] text-stone-500 font-extrabold mb-2 block">Master Volume</span>
+              <div className="flex items-center gap-4 mt-auto">
+                <div className="relative w-11 h-11 flex items-center justify-center shrink-0">
+                  <svg className="w-full h-full transform -rotate-90">
+                    <circle cx="22" cy="22" r="18" className="stroke-stone-900" strokeWidth="3.5" fill="transparent" />
+                    <circle cx="22" cy="22" r="18" className="stroke-[#FF4D00]" strokeWidth="3.5" fill="transparent"
+                      strokeDasharray={2 * Math.PI * 18}
+                      strokeDashoffset={2 * Math.PI * 18 * (1 - (isMuted ? 0 : volume))}
+                      strokeLinecap="round" />
+                  </svg>
+                  <span className="absolute font-mono text-[9px] font-bold text-[#F5F5F0]">{isMuted ? "M" : Math.round(volume * 100) + "%"}</span>
                 </div>
-
-                <form id="call-input-form" onSubmit={handleSubmitVoicemail} className="space-y-3.5 border-t border-[#CCCCCC] pt-4 mt-4">
-                  <div>
-                    <label className="block text-[10px] font-mono text-[#666666] uppercase tracking-widest mb-1.5 font-bold">
-                      1. Broadcast Nickname
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="e.g. Mengxuan, CyberRider"
-                      value={userNickname}
-                      onChange={(e) => setUserNickname(e.target.value)}
-                      maxLength={16}
-                      required
-                      className="w-full bg-white border border-[#CCCCCC] rounded-sm text-xs p-2.5 focus:ring-1 focus:ring-[#FF5F00] focus:border-[#FF5F00] outline-none text-[#222222] font-mono"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] font-mono text-[#666666] uppercase tracking-widest mb-1.5 font-bold">
-                      2. On-Air Voicemail Message
-                    </label>
-                    <textarea
-                      placeholder="e.g. Can you play some cozy jazz, I am drinking warm tea today... OR I love retro synthwave!"
-                      value={voicemailBox}
-                      onChange={(e) => setVoicemailBox(e.target.value)}
-                      maxLength={150}
-                      required
-                      rows={3}
-                      className="w-full bg-white border border-[#CCCCCC] rounded-sm text-xs p-2.5 focus:ring-1 focus:ring-[#FF5F00] focus:border-[#FF5F00] outline-none text-[#222222] font-sans resize-none"
-                    />
-                  </div>
-
-                  {/* Dual Action Buttons */}
-                  <div className="space-y-2">
-                    <button
-                      type="submit"
-                      className="w-full bg-[#111111] hover:bg-neutral-800 text-white font-mono font-bold py-2.5 rounded-sm text-xs shadow-sm transition-all uppercase tracking-widest flex items-center justify-center gap-2 cursor-pointer"
-                    >
-                      <Flame className="w-4 h-4 text-[#FF5F00]" />
-                      BROADCAST LIVE OVER AIR
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isGeneratingPlaylist || !voicemailBox.trim()}
-                      onClick={handleGeneratePlaylist}
-                      className={`w-full font-mono font-bold py-2.5 rounded-sm text-xs shadow-sm transition-all uppercase tracking-widest flex items-center justify-center gap-2 cursor-pointer ${
-                        isGeneratingPlaylist || !voicemailBox.trim()
-                          ? "bg-[#CCCCCC] text-[#888888] cursor-not-allowed"
-                          : "bg-[#FF5F00] hover:bg-[#E05500] text-white"
-                      }`}
-                    >
-                      {isGeneratingPlaylist ? (
-                        <>
-                          <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                          DJ IS CURATING...
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="w-4 h-4" />
-                          GENERATE SMART PLAYLIST
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </form>
+                <div className="flex-1 flex items-center gap-2">
+                  <button onClick={handleMuteBtn} title={isMuted ? "Unmute" : "Mute"}
+                    className="text-stone-500 hover:text-[#FF4D00] transition-colors cursor-pointer">
+                    {isMuted ? <VolumeX size={14} className="text-[#FF4D00]" /> : <Volume2 size={14} />}
+                  </button>
+                  <input type="range" min="0" max="1" step="0.01" value={isMuted ? 0 : volume}
+                    onChange={(e) => { const v = parseFloat(e.target.value); setVolume(v); if (isMuted && v > 0) setIsMuted(false); }}
+                    className="flex-1 accent-[#FF4D00] bg-stone-850 h-1.5 rounded-full appearance-none cursor-pointer hover:bg-stone-700 transition-colors" />
+                </div>
               </div>
-            )}
+            </div>
           </div>
+
+          {/* Date, Time, Weather Row */}
+          <div className="border-t border-[rgba(255,255,255,0.06)] pt-3 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-baseline gap-4 w-full sm:w-auto justify-between sm:justify-start">
+              <div className="flex flex-col">
+                <span className="font-mono text-[9px] tracking-widest text-stone-500 font-extrabold mb-1">{currentDate || "---"}</span>
+                <span className="font-mono text-2xl font-black tracking-tight text-[#F5F5F0] drop-shadow-[0_0_4px_rgba(245,245,240,0.1)]">{currentTime || "--:--:--"}</span>
+              </div>
+            </div>
+            <div className="flex items-center gap-3.5 bg-[#070707] border border-[rgba(255,255,255,0.04)] px-4 py-2.5 rounded-md shadow-inner">
+              <Sun className="text-[#FF4D00] animate-pulse" size={20} />
+              <div className="text-right">
+                <div className="flex items-baseline justify-end gap-0.5 leading-none">
+                  <span className="font-mono text-lg font-black text-[#F5F5F0]">{weather?.temp ?? "--"}</span>
+                  <span className="text-[10px] text-stone-500 font-bold font-mono">°C</span>
+                </div>
+                <span className="font-mono text-[9px] text-stone-500 font-black block mt-0.5">
+                  {weather?.condition || "Acquiring"} ·{" "}
+                  {isEditingCity ? (
+                    <form onSubmit={handleCitySearch} className="inline-flex items-center gap-1">
+                      <input type="text" value={citySearch} onChange={(e) => setCitySearch(e.target.value)} placeholder="City..."
+                        autoFocus maxLength={40}
+                        className="w-[100px] bg-[#141414] border border-[#FF4D00] rounded-sm text-[9px] px-1.5 py-0.5 text-[#F5F5F0] focus:outline-none font-mono" />
+                      <button type="submit" className="text-[9px] bg-[#FF4D00] text-white px-1.5 py-0.5 rounded-sm hover:bg-[#E04400] transition-colors cursor-pointer font-mono">OK</button>
+                      <button type="button" onClick={() => { setIsEditingCity(false); setCitySearch(""); }} className="text-[9px] text-stone-500 hover:text-stone-300 cursor-pointer font-mono">✕</button>
+                    </form>
+                  ) : (
+                    <span onClick={() => setIsEditingCity(true)} className="cursor-pointer hover:text-[#FF4D00] hover:underline transition-colors">
+                      📍 {weather?.city || "Locating..."}
+                    </span>
+                  )}
+                  {locationMode === "manual" && !isEditingCity && (
+                    <button onClick={resetToAutoLocation} title="Reset to auto-detect" className="text-[#FF4D00] hover:text-[#CC4400] ml-1 cursor-pointer transition-colors">↺</button>
+                  )}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Signal Progress Bar */}
+          <div className="relative h-2 bg-[#050505] rounded-full flex items-center justify-center border border-[rgba(255,255,255,0.02)] overflow-hidden">
+            <div className="flex gap-1 w-full justify-between px-2.5 pointer-events-none opacity-85">
+              {Array.from({ length: 42 }).map((_, i) => (
+                <div key={i} className="h-1 w-1 bg-sky-500/80 rounded-full shadow-[0_0_4px_rgba(14,165,233,0.7)] animate-pulse"
+                  style={{ animationDelay: `${(i * 0.05).toFixed(2)}s`, animationDuration: "1.4s" }} />
+              ))}
+            </div>
+          </div>
+
+          {/* Waveform Visualizer */}
+          <div className="w-full"><Visualizer isPlaying={isPlaying} isDJOnAir={isDJOnAir} accentColor={activeStation.accentClass} /></div>
         </div>
       </main>
 
-      {/* FOOTER IN BRAUN STYLE */}
-      <footer className="max-w-7xl mx-auto w-full px-6 mt-16 pt-6 border-t border-[#CCC] flex justify-between items-center text-[10px] font-bold text-[#888888] tracking-[0.2em] uppercase relative z-10 font-mono">
-        <span>Braun Design Inspired Layout</span>
-        <div className="flex space-x-6">
-          <span>High Fidelity</span>
-          <span>Integrated Components</span>
+      {/* ═════ FOOTER ═════ */}
+      <footer className="w-full max-w-7xl mx-auto border-t border-[rgba(255,255,255,0.06)] pt-3 flex flex-col sm:flex-row items-center justify-between text-[10px] text-stone-500 font-mono relative gap-2 z-10 pb-1 px-4 md:px-6">
+        <div className="text-center sm:text-left font-bold tracking-widest"><span>Phantom receiver console · Serial 002-801-Fm</span></div>
+        <div className="flex items-center gap-4 font-bold tracking-widest">
+          <span>Powered by DeepSeek + Netease Cloud Music</span>
+          <span className="h-1 w-1 bg-stone-700 rounded-full"></span>
+          <span>© 2026 Mengxuan Audio Inc</span>
         </div>
       </footer>
 
-      {/* WHAT IS THIS DIALOG / INFO SHELL */}
+      {/* ═════ ABOUT DIALOG ═════ */}
       {isAboutOpen && (
-        <div id="about-shade" className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
-          <div className="bg-[#F9F9F9] border border-[#CCCCCC] rounded-sm max-w-lg w-full p-6 shadow-2xl relative text-[#222222]">
-            <button
-              onClick={() => setIsAboutOpen(false)}
-              className="absolute top-4 right-4 text-[#888888] hover:text-[#111111] transition-colors cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            
-            <h2 className="text-lg font-bold text-[#111111] flex items-center gap-2 mb-3">
-              <Radio className="w-5 h-5 text-[#FF5F00]" />
-              What is Phantom FM?
-            </h2>
-            
-            <div className="space-y-4 text-xs text-[#444444] leading-relaxed font-sans">
-              <p>
-                <strong>Phantom FM</strong> is an immersive AI private radio station replica where the AI DJ acts as a real professional broadcaster: tuning, choosing songs, chatting on transition tracks, and accommodating direct listener voice requests.
-              </p>
-              
-              <p className="border-l-2 border-[#FF5F00] pl-3 italic text-[#666666]">
-                "An AI private radio station that acts like a real DJ: choosing songs, speaking on air, taking listener calls, bridging tracks, and keeping the music going."
-              </p>
-
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4 backdrop-blur-sm">
+          <div className="bg-[#111111] border border-[rgba(255,255,255,0.08)] rounded-lg max-w-lg w-full p-6 shadow-2xl relative text-[#F5F5F0]">
+            <button onClick={() => setIsAboutOpen(false)} className="absolute top-4 right-4 text-stone-500 hover:text-[#FF4D00] transition-colors cursor-pointer"><X className="w-5 h-5" /></button>
+            <h2 className="text-lg font-bold flex items-center gap-2 mb-3 font-serif"><Radio className="w-5 h-5 text-[#FF4D00]" /> About Phantom FM</h2>
+            <div className="space-y-4 text-xs text-stone-400 leading-relaxed">
+              <p><strong className="text-[#F5F5F0]">Phantom FM</strong> is an immersive AI private radio station replica where the AI DJ acts as a real professional broadcaster: tuning, choosing songs, chatting on transition tracks, and accommodating direct listener voice requests.</p>
+              <p className="border-l-2 border-[#FF4D00] pl-3 italic text-stone-500">"An AI private radio station that acts like a real DJ: choosing songs, speaking on air, taking listener calls, bridging tracks, and keeping the music going."</p>
               <div>
-                <h4 className="font-bold text-[#111111] font-mono uppercase tracking-wide text-[10px] mb-1">
-                  Interactive Features to Explore:
-                </h4>
-                <ul className="list-disc pl-5 space-y-1 text-[#666666]">
-                  <li><strong>FM Tuning Scales</strong>: Drag or swipe the analog frequency dial at the center. Each frequency maps to a different mood, voice, and playlist theme with an elegant sweeping physical cursor.</li>
-                  <li><strong>Voice Squelch Static</strong>: Web Audio API generates continuous white noise filtering effect dynamically when skipping songs or changing stations.</li>
-                  <li><strong>Submit Voicemail Message</strong>: Send a voicemail or song request. Music auto-ducks, the studio red ON AIR sign activates, and DJ Claudio reads and addresses your question on-air!</li>
+                <h4 className="font-bold text-[#F5F5F0] tracking-wide text-[10px] mb-1 font-serif">Interactive Features to Explore:</h4>
+                <ul className="list-disc pl-5 space-y-1 text-stone-500">
+                  <li><strong className="text-stone-300">FM Tuning Scales</strong>: Drag or click the analog frequency dial. Each frequency maps to a different mood, voice, and playlist theme.</li>
+                  <li><strong className="text-stone-300">Voice Squelch Static</strong>: Web Audio API generates continuous white noise filtering effect dynamically when skipping songs or changing stations.</li>
+                  <li><strong className="text-stone-300">Submit Voicemail Message</strong>: Send a voicemail or song request. Music auto-ducks, the studio red ON AIR sign activates, and DJ Claudio reads your question on-air!</li>
                 </ul>
               </div>
-
-              <div className="bg-[#EAEAEA] p-3 rounded-sm border border-[#CCCCCC] text-[10px] font-mono text-[#666666]">
-                Built with React, Vite-Express middleware, Tailwind CSS, Google Gemini 3.5 LLMs, and client-side Speech Synthesis integrations.
-              </div>
+              <div className="bg-[#0A0A0A] p-3 rounded border border-[rgba(255,255,255,0.06)] text-[10px] text-stone-500 font-serif">Built with React, Vite-Express middleware, Tailwind CSS, DeepSeek LLMs, and Volcengine TTS integrations.</div>
             </div>
           </div>
         </div>
@@ -1491,4 +1420,3 @@ export default function App() {
     </div>
   );
 }
-

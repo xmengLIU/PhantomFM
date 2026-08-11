@@ -110,12 +110,12 @@ export async function synthesize(
 
   let resourceId = options.resourceId || process.env.VOLCENGINE_TTS_RESOURCE_ID;
 
-  // Auto-detect resource ID based on voice type suffix if not explicitly provided
-  if (!options.resourceId && voiceType) {
+  // Auto-detect resource ID only if neither param nor env provides one
+  if (!resourceId && voiceType) {
     if (voiceType.includes("uranus_bigtts")) {
       resourceId = "seed-tts-2.0";
     } else if (voiceType.includes("mars_bigtts")) {
-      resourceId = "volc.service_type.10029";
+      resourceId = "seed-tts-2.0";
     }
   }
 
