@@ -1,6 +1,0 @@
-{
-  "name": "Phantom FM",
-  "description": "Vintage-inspired login and control interface for Phantom FM Stereo Tuner Model FM-801.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
-}

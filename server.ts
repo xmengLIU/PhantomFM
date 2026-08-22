@@ -14,13 +14,33 @@ import { bootstrapQQLogin, resolveCookie as resolveQQCookie, setActiveCookie as 
 dotenv.config();
 
 const DEMO_MODE = /^(1|true|yes|on)$/i.test(process.env.DEMO_MODE || "");
+const AUTO_QR_LOGIN = /^(1|true|yes|on)$/i.test(process.env.AUTO_QR_LOGIN || "");
+
+function errorMessage(error: any, fallback: string): string {
+  return String(error?.message || error?.body?.message || error?.body?.error || error?.body?.msg || fallback);
+}
+
+function escapeHtml(value: string): string {
+  return value.replace(/[&<>'\"]/g, (char) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", "\"": "&quot;",
+  }[char] || char));
+}
+
+function loginErrorPage(title: string, message: string, retryPath: string, accent: string): string {
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Phantom FM — 登录</title>
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#111;color:#eee;font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif;padding:24px}.card{width:min(460px,100%);background:#1d1d1d;border:1px solid #3b3b3b;border-top:4px solid ${accent};border-radius:16px;padding:32px;box-shadow:0 20px 60px #0008}h1{font-size:22px;margin:0 0 12px}p{color:#aaa;line-height:1.7;font-size:14px}.error{margin:20px 0;padding:14px;border-radius:8px;background:#2a1714;color:#ffb4a5;font-size:13px;word-break:break-word}.actions{display:flex;gap:10px;margin-top:24px}a{display:inline-block;text-decoration:none;border-radius:999px;padding:10px 18px;font-size:13px}a.primary{background:${accent};color:#111;font-weight:700}a.secondary{border:1px solid #555;color:#ddd}</style></head>
+<body><main class="card"><h1>${escapeHtml(title)}</h1><p>登录二维码暂时无法从音乐平台获取。请确认服务器可以访问对应平台后重试；这不是你的账号密码错误。</p><div class="error">${escapeHtml(message)}</div><div class="actions"><a class="primary" href="${retryPath}">重新获取二维码</a><a class="secondary" href="/">返回 Phantom FM</a></div></main></body></html>`;
+}
 
 function demoDjScript(body: any) {
   const station = body?.stationName || "Phantom FM";
   const nextSong = body?.nextSong || "the next track";
   const message = body?.userMessage ? " Thanks for calling in — your message is going straight to the booth." : " Take a breath, settle in, and let the room glow for a while.";
+  const stationOpening = body?.announcementMode === "station"
+    ? `Welcome to ${station}. This new frequency is tuned for a slower breath, a warmer room, and a fresh chapter in the Phantom FM night. Settle in — ${nextSong} is about to begin.`
+    : `Here comes ${nextSong}.`;
   return {
-    script: `You are listening to ${station}. The signal is warm, the room is quiet, and ${nextSong} is waiting on the other side of the dial.${message}`,
+    script: `${stationOpening}${message}`,
     moodText: "Warm Demo Signal",
     trackIntro: `Now arriving: ${nextSong}.`,
   };
@@ -55,7 +75,7 @@ async function findNeteaseTrack(
       const tracks = await searchNetease(q, 3);
       for (const t of tracks) {
         // Check if this track has a playable URL
-        const url = await getNeteaseUrl(t.id);
+        const url = await getNeteaseUrl(t.id, 320000, t.duration);
         if (url) {
           return { id: t.id, name: t.name, artist: t.artist, duration: t.duration, picUrl: t.picUrl };
         }
@@ -122,6 +142,7 @@ async function startServer() {
         stationMood,
         currentSong,
         nextSong,
+        announcementMode = "track",
         userMessage,
         weekday,
         weatherCondition,
@@ -171,9 +192,12 @@ ${weatherLine ? `- ${weatherLine} ${weatherVibe}` : ""}
         userPrompt += `- Address the general radio audience. Share a brief poetic observation, witty banter, or radio standard greeting that fits your station style/vibe, and make a transition. Reference the day and weather naturally — like a real DJ glancing out the studio window.`;
       }
 
+      const lengthInstruction = announcementMode === "station"
+        ? "This is a station/frequency change announcement. Make it a longer welcome, about 55-80 English words or the equivalent in Chinese, with a clear sense of entering a new channel and its mood."
+        : "This is a song-to-song announcement. Keep it short and punchy, about 12-24 English words or the equivalent in Chinese, no more than 1-2 sentences.";
       userPrompt += `
 
-Write an on-air DJ talk script that fits your current frequency's style, acts like a real professional DJ, bridges these tracks, and reads flawlessly. Keep it warm, engaging, and brief (about 30-50 English words, or equivalent in Chinese if appropriate. Very short and punchy. No more than 2-3 sentences. Choose English/Chinese language naturally according to standard professional DJ settings, but prioritize the listener's language if they messaged in Chinese). Do not include instructions in brackets like [Music Fades].`;
+Write an on-air DJ talk script that fits your current frequency's style, acts like a real professional DJ, bridges into the incoming song, and reads flawlessly. ${lengthInstruction} Choose English/Chinese language naturally according to standard professional DJ settings, but prioritize the listener's language if they messaged in Chinese. Do not include instructions in brackets like [Music Fades].`;
 
       const systemPrompt = `You are DJ Claudio (克劳迪奥), an immersive, expressive, professional AI radio DJ on Phantom FM.
 Depending on the frequency tuned:
@@ -354,7 +378,7 @@ You MUST output strictly valid JSON with exactly these fields:
         const neteaseTracks = await searchNetease(query, 2);
         if (neteaseTracks.length > 0) {
           for (const track of neteaseTracks) {
-            const url = await getNeteaseUrl(track.id);
+              const url = await getNeteaseUrl(track.id, 320000, track.duration);
             if (url) {
               console.log(`[proxy/audio] Netease hit: "${track.name}"`);
               const ok = await streamAudioFromUrl(url, res);
@@ -371,10 +395,11 @@ You MUST output strictly valid JSON with exactly these fields:
         console.log(`[proxy/audio] Netease skipped (rate-limit cooldown ${Math.ceil((neteaseRateLimitedUntil - Date.now())/1000)}s remaining)`);
       }
 
-      // 2. Fallback: QQ Music (limit: 2 results)
+      // 2. Fallback: QQ Music. Check several search hits because the first
+      // result can be unavailable for playback while another match is full.
       await new Promise(r => setTimeout(r, 500)); // small delay to avoid rate limiting
       console.log(`[proxy/audio] Netease miss, trying QQ Music: "${query}"`);
-      const qqTracks = await searchQQ(query, 2);
+      const qqTracks = await searchQQ(query, 5);
       for (const track of qqTracks) {
         const url = await getQQUrl(track.songmid);
         if (url) {
@@ -1100,7 +1125,7 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
 </body></html>`;
       res.type("html").send(html);
     } catch (err: any) {
-      res.status(500).send(`<h1>QR login failed</h1><p>${err.message}</p><a href="/">← Back</a>`);
+      res.status(200).type("html").send(loginErrorPage("网易云音乐登录暂不可用", errorMessage(err, "无法获取网易云登录二维码"), "/login", "#FF5F00"));
     }
   });
 
@@ -1114,15 +1139,18 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
       const code = (result as any).body?.code;
       if (code === 803) {
         const cookie = (result as any).body?.cookie || "";
-        const DATA_DIR = path.join(process.cwd(), "data", "netease");
-        const LOCAL_CONFIG = path.join(DATA_DIR, "local.config.json");
-        fs.mkdirSync(DATA_DIR, { recursive: true });
-        let prev = {};
-        try { prev = JSON.parse(fs.readFileSync(LOCAL_CONFIG, "utf8")); } catch (_) {}
-        fs.writeFileSync(LOCAL_CONFIG, JSON.stringify({ ...prev, cookie, source: "qr-login", updatedAt: new Date().toISOString() }, null, 2));
-        setActiveCookie(cookie);
+        if (cookie) {
+          const DATA_DIR = path.join(process.cwd(), "data", "netease");
+          const LOCAL_CONFIG = path.join(DATA_DIR, "local.config.json");
+          fs.mkdirSync(DATA_DIR, { recursive: true });
+          let prev = {};
+          try { prev = JSON.parse(fs.readFileSync(LOCAL_CONFIG, "utf8")); } catch (_) {}
+          fs.writeFileSync(LOCAL_CONFIG, JSON.stringify({ ...prev, cookie, source: "qr-login", updatedAt: new Date().toISOString() }, null, 2));
+          setActiveCookie(cookie);
+        }
       }
-      res.json({ code: code || 0 });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ code: code || 0, authenticated: code === 803 && !!(result as any).body?.cookie });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1141,7 +1169,8 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
       const qrsig = body.qrsig;
 
       if (!ptqrtoken || !qrsig) {
-        return res.status(500).send("<h1>QQ Login error</h1><p>Failed to get QR token</p><a href='/'>← Back</a>");
+        const detail = errorMessage(body, "无法获取 QQ 音乐登录二维码");
+        return res.status(200).type("html").send(loginErrorPage("QQ 音乐登录暂不可用", detail, "/qq-login", "#31c27c"));
       }
 
       const html = `<!doctype html>
@@ -1199,7 +1228,7 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
 </body></html>`;
       res.type("html").send(html);
     } catch (err: any) {
-      res.status(500).send(`<h1>QQ login failed</h1><p>${err.message}</p><a href="/">← Back</a>`);
+      res.status(200).type("html").send(loginErrorPage("QQ 音乐登录暂不可用", errorMessage(err, "无法获取 QQ 音乐登录二维码"), "/qq-login", "#31c27c"));
     }
   });
 
@@ -1228,7 +1257,8 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
         setActiveQQCookie(cookie);
       }
 
-      res.json({ isOk, message: body.message || "", cookie });
+      res.setHeader("Cache-Control", "no-store");
+      res.json({ isOk: isOk && !!cookie, message: body.message || "", authenticated: isOk && !!cookie });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }
@@ -1290,7 +1320,7 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
     console.log(`\n  🎵 Phantom FM Server → http://localhost:${PORT}\n`);
 
     // Async: attempt Netease QR login if no cookie is available (non-blocking)
-    if (!resolvedCookie.cookie) {
+    if (!resolvedCookie.cookie && AUTO_QR_LOGIN) {
       bootstrapNeteaseLogin().then((result) => {
         if (result.ok) {
           setActiveCookie(resolveCookie().cookie);
@@ -1304,7 +1334,7 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
     }
 
     // Async: attempt QQ Music QR login if no cookie is available (non-blocking)
-    if (!resolvedQQCookie.cookie) {
+    if (!resolvedQQCookie.cookie && AUTO_QR_LOGIN) {
       bootstrapQQLogin().then((result) => {
         if (result.ok) {
           setActiveQQCookie(resolveQQCookie().cookie);

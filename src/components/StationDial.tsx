@@ -23,13 +23,13 @@ export default function StationDial({ stations, currentStation, onStationSelect 
       <div className="absolute top-0 right-0 w-32 h-32 bg-[#FF4D00]/5 rounded-full filter blur-2xl pointer-events-none" />
 
       {/* Tuner Scale Panel */}
-      <div className="relative w-full h-28 bg-[#070707] border border-[rgba(255,255,255,0.05)] rounded-md p-4 flex flex-col justify-between shadow-2xl overflow-hidden select-none">
+      <div className="relative w-full h-32 bg-[#070707] border border-[rgba(255,255,255,0.05)] rounded-md p-4 flex flex-col justify-between shadow-2xl overflow-hidden select-none">
         {/* Glass reflection sheen */}
         <div className="absolute inset-0 bg-gradient-to-tr from-transparent via-white/[0.03] to-white/[0.08] pointer-events-none z-20" />
         <div className="absolute top-0 left-0 right-0 h-[1px] bg-white/[0.1] z-20" />
         
         {/* Major Tick Marks with Labels */}
-        <div className="relative w-full h-14 border-b border-[rgba(255,255,255,0.06)] flex justify-between items-end pb-1.5 px-3 z-10">
+        <div className="relative w-full h-16 border-b border-[rgba(255,255,255,0.06)] flex justify-between items-end pb-1.5 px-3 z-10">
           {/* We will draw tick marks from 88 to 108 */}
           {Array.from({ length: 11 }).map((_, i) => {
             const freq = 88 + i * 2;
@@ -43,7 +43,7 @@ export default function StationDial({ stations, currentStation, onStationSelect 
                 style={{ width: '6px' }}
               >
                 {isLabeled && (
-                  <span className={`font-mono text-[9px] font-bold tracking-tight absolute -top-5 transition-all duration-300 ${
+                  <span className={`font-mono text-[9px] font-bold tracking-tight absolute top-0 transition-all duration-300 ${
                     isActive ? 'text-[#FF4D00] drop-shadow-[0_0_3px_rgba(255,77,0,0.5)] scale-110' : 'text-stone-500'
                   }`}>
                     {freq}

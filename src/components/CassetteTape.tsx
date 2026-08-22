@@ -8,9 +8,10 @@ interface CassetteTapeProps {
   onStop: () => void;
   trackName: string;
   artistName: string;
+  showControls?: boolean;
 }
 
-export default function CassetteTape({ isPlaying, onPlayToggle, onStop, trackName, artistName }: CassetteTapeProps) {
+export default function CassetteTape({ isPlaying, onPlayToggle, onStop, trackName, artistName, showControls = true }: CassetteTapeProps) {
   const [deckMessage, setDeckMessage] = useState<string>('');
 
   const triggerDeckMessage = (msg: string) => {
@@ -149,7 +150,7 @@ export default function CassetteTape({ isPlaying, onPlayToggle, onStop, trackNam
       )}
 
       {/* 2. Audio Deck Controls */}
-      <div className="mt-3 grid grid-cols-5 gap-2">
+      {showControls && <div className="mt-3 grid grid-cols-5 gap-2">
         <button
           onClick={onPlayToggle}
           className={`flex flex-col items-center justify-center py-2.5 rounded-md border transition-all duration-300 cursor-pointer active:scale-95 shadow-md ${
@@ -206,7 +207,7 @@ export default function CassetteTape({ isPlaying, onPlayToggle, onStop, trackNam
           <div className="w-2.5 h-2.5 rounded-full bg-red-600/30 border border-red-600/50" />
           <span className="font-mono text-[8px] font-black mt-1.5 tracking-wider">Rec</span>
         </button>
-      </div>
+      </div>}
     </div>
   );
 }

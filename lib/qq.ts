@@ -21,7 +21,11 @@ export async function searchQQ(
 ): Promise<QQTrack[]> {
   const cookie = getCookieParam();
   try {
-    const res = await search({ key: query, limit });
+    const res = await search({
+      key: query,
+      limit,
+      option: cookie ? { headers: { Cookie: cookie } } : undefined,
+    });
     const data = (res.body as any)?.response?.data;
     const songs = data?.song?.list || [];
     return songs.map((s: any) => ({
@@ -50,8 +54,10 @@ export async function getQQUrl(
 ): Promise<string | null> {
   const effectiveCookie = cookie || getCookieParam() || "";
 
-  // Only try top 2 quality levels to avoid rate limiting
-  const qualities = ["320", "192"] as const;
+  // QQ may expose different quality files per track/account. 192 is not a
+  // supported value in the SDK (it normalizes to the default), so include the
+  // actual fallback levels as well.
+  const qualities = ["320", "128", "m4a"] as const;
   for (const quality of qualities) {
     try {
       const res = await getMusicPlay({

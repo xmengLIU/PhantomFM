@@ -119,8 +119,9 @@ async function pollQrLogin(
     }
 
     if (isOk) {
-      // On success, the cookie may be in the response or we need to extract it
-      const cookie = body.cookie || body.data?.cookie || "";
+      // The SDK returns the assembled cookie string inside `session`:
+      //   body.session = { loginUin, uin, cookie, cookieList, cookieObject }
+      const cookie = body.session?.cookie || body.cookie || body.data?.cookie || "";
       return { ok: true, cookie };
     }
 
