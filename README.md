@@ -206,9 +206,20 @@ npm run dev
 - 点击 **登录网易云音乐** 或 **登录 QQ 音乐** → QR 扫码 → 自动进入主应用
 - 或点击 **直接打开 Phantom FM** → 跳过登录（YouTube 降级播放）
 
-### 作品集部署 | Portfolio Demo
+### 作品集部署 | Portfolio Deployment
 
-如果要把项目作为作品集交给面试官查看，建议部署一个 Demo 实例。Demo 模式会自动进入主界面，并使用稳定的演示 AI 响应，不要求面试官登录网易云 / QQ 音乐，也不需要暴露你的 API Key：
+作品集推荐部署 **Full 版本**，让面试官体验真实的 AI DJ、语音合成和音乐服务。API Key 只填写在 Railway 的 Variables 中，不放进 GitHub 或压缩包：
+
+```env
+NODE_ENV=production
+DEMO_MODE=false
+DEEPSEEK_API_KEY=your_deepseek_api_key
+VOLCENGINE_TTS_API_KEY=your_volcengine_tts_key
+```
+
+网易云和 QQ 音乐 Cookie 是可选的；没有 Cookie 时，系统仍会尝试匿名曲库和降级音频源。
+
+如果暂时没有付费 API，也可以使用 Demo 模式作为备用展示：
 
 ```env
 NODE_ENV=production
@@ -216,13 +227,13 @@ DEMO_MODE=true
 PORT=3000
 ```
 
-项目已经包含 `Dockerfile` 和健康检查，可以直接部署到支持 Docker 的 Node.js 平台。部署完成后，把公网 URL 放进作品集或简历，并建议附上：
+项目已经包含 `Dockerfile` 和健康检查，可以直接部署到支持 Docker 的 Node.js 平台。部署完成后，把 Full 版本公网 URL 放进作品集或简历，并建议附上：
 
 - **Live Demo**：面试官直接打开的链接
 - **GitHub**：源码与技术栈
 - **体验指引**：播放、换台、触发 DJ、聊天室、Smart Playlist
 
-关闭 `DEMO_MODE` 并补齐 API Key 后，即可恢复 DeepSeek、TTS 和音乐账号等完整能力。公网部署时不要把 `.env` 或真实 API Key 提交到代码仓库。
+公网部署时不要把 `.env` 或真实 API Key 提交到代码仓库。Railway 的 Variables 用于保存这些秘密配置，并在运行时注入服务。 
 
 #### Railway 快速部署
 
@@ -233,11 +244,13 @@ PORT=3000
 
 ```env
 NODE_ENV=production
-DEMO_MODE=true
+DEMO_MODE=false
+DEEPSEEK_API_KEY=your_deepseek_api_key
+VOLCENGINE_TTS_API_KEY=your_volcengine_tts_key
 ```
 
 5. 在 Networking 中生成公网域名。
-6. 等待 `/health` 返回 `200` 后，用公网域名打开 Demo。
+6. 等待 `/health` 返回 `200` 后，用公网域名打开 Full 版本。
 
 Railway 会注入 `PORT` 环境变量，服务端已经读取该变量；不要把端口写死成其他值。
 
