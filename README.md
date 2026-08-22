@@ -206,6 +206,41 @@ npm run dev
 - 点击 **登录网易云音乐** 或 **登录 QQ 音乐** → QR 扫码 → 自动进入主应用
 - 或点击 **直接打开 Phantom FM** → 跳过登录（YouTube 降级播放）
 
+### 作品集部署 | Portfolio Demo
+
+如果要把项目作为作品集交给面试官查看，建议部署一个 Demo 实例。Demo 模式会自动进入主界面，并使用稳定的演示 AI 响应，不要求面试官登录网易云 / QQ 音乐，也不需要暴露你的 API Key：
+
+```env
+NODE_ENV=production
+DEMO_MODE=true
+PORT=3000
+```
+
+项目已经包含 `Dockerfile` 和健康检查，可以直接部署到支持 Docker 的 Node.js 平台。部署完成后，把公网 URL 放进作品集或简历，并建议附上：
+
+- **Live Demo**：面试官直接打开的链接
+- **GitHub**：源码与技术栈
+- **体验指引**：播放、换台、触发 DJ、聊天室、Smart Playlist
+
+关闭 `DEMO_MODE` 并补齐 API Key 后，即可恢复 DeepSeek、TTS 和音乐账号等完整能力。公网部署时不要把 `.env` 或真实 API Key 提交到代码仓库。
+
+#### Railway 快速部署
+
+1. 将项目推送到 GitHub，并在 Railway 创建一个新项目。
+2. 选择 **Deploy from GitHub Repo**，连接这个仓库。
+3. Railway 会自动使用根目录的 `Dockerfile` 和 `railway.json`。
+4. 在服务的 Variables 中设置：
+
+```env
+NODE_ENV=production
+DEMO_MODE=true
+```
+
+5. 在 Networking 中生成公网域名。
+6. 等待 `/health` 返回 `200` 后，用公网域名打开 Demo。
+
+Railway 会注入 `PORT` 环境变量，服务端已经读取该变量；不要把端口写死成其他值。
+
 ---
 
 ## 🎛️ UI 控件 | UI Controls

@@ -13,6 +13,19 @@ import { bootstrapQQLogin, resolveCookie as resolveQQCookie, setActiveCookie as 
 
 dotenv.config();
 
+const DEMO_MODE = /^(1|true|yes|on)$/i.test(process.env.DEMO_MODE || "");
+
+function demoDjScript(body: any) {
+  const station = body?.stationName || "Phantom FM";
+  const nextSong = body?.nextSong || "the next track";
+  const message = body?.userMessage ? " Thanks for calling in — your message is going straight to the booth." : " Take a breath, settle in, and let the room glow for a while.";
+  return {
+    script: `You are listening to ${station}. The signal is warm, the room is quiet, and ${nextSong} is waiting on the other side of the dial.${message}`,
+    moodText: "Warm Demo Signal",
+    trackIntro: `Now arriving: ${nextSong}.`,
+  };
+}
+
 // DeepSeek client (OpenAI-compatible)
 function getDeepSeekClient(): OpenAI {
   const apiKey = process.env.DEEPSEEK_API_KEY;
@@ -72,6 +85,11 @@ async function startServer() {
       return res.status(400).json({ error: "text too long (max 800 chars)" });
     }
 
+    if (DEMO_MODE) {
+      // Let the browser fall back to SpeechSynthesis without requiring a TTS key.
+      return res.json({ demo: true });
+    }
+
     try {
       const filePath = await synthesize(text, { voiceType });
       const filename = path.basename(filePath);
@@ -93,6 +111,10 @@ async function startServer() {
   // ==================== DJ Script Generation ====================
 
   app.post("/api/dj/generate-script", async (req, res) => {
+    if (DEMO_MODE) {
+      return res.json(demoDjScript(req.body));
+    }
+
     try {
       const {
         frequency,
@@ -417,6 +439,27 @@ You MUST output strictly valid JSON with exactly these fields:
   // ==================== Voicemail / DJ Playlist Generation ====================
 
   app.post("/api/voicemail", async (req, res) => {
+    if (DEMO_MODE) {
+      const message = typeof req.body?.userMessage === "string" ? req.body.userMessage.trim() : "";
+      if (!message) return res.status(400).json({ error: "userMessage is required" });
+      const station = req.body?.stationName || "Phantom FM";
+      const playlist = [
+        { title: "Fly Me To The Moon", artist: "Frank Sinatra", duration: 150, audioUrl: "/api/proxy/audio?query=Frank+Sinatra+Fly+Me+To+The+Moon", available: true },
+        { title: "Misty", artist: "Erroll Garner", duration: 177, audioUrl: "/api/proxy/audio?query=Erroll+Garner+Misty", available: true },
+        { title: "What A Wonderful World", artist: "Louis Armstrong", duration: 138, audioUrl: "/api/proxy/audio?query=Louis+Armstrong+What+A+Wonderful+World", available: true },
+        { title: "Dream A Little Dream Of Me", artist: "Ella Fitzgerald & Louis Armstrong", duration: 183, audioUrl: "/api/proxy/audio?query=Ella+Fitzgerald+Louis+Armstrong+Dream+A+Little+Dream+Of+Me", available: true },
+        { title: "At Last", artist: "Etta James", duration: 180, audioUrl: "/api/proxy/audio?query=Etta+James+At+Last", available: true },
+      ];
+      return res.json({
+        demo: true,
+        djReply: `I heard you ask for “${message}”. I put together a small ${station} demo mix — warm, familiar, and ready for the next scene.`,
+        playlistName: "Demo Signal Session",
+        introTrack: playlist[0].title,
+        playlist,
+        unresolved: [],
+      });
+    }
+
     try {
       const {
         userMessage,
@@ -692,6 +735,19 @@ Recommend ONE new song (title + artist) that fits the original request vibe and 
   // ==================== Quick Prompts Generation ====================
 
   app.post("/api/quick-prompts", async (req, res) => {
+    if (DEMO_MODE) {
+      return res.json({
+        demo: true,
+        prompts: [
+          "Play something warm for a slow coffee morning ☕",
+          "I need a cinematic night-drive set with soft neon energy 🌃",
+          "Give me calm piano music for focused work 🎹",
+          "Make me a bright weekend playlist for an open window ☀️",
+          "I want a velvet jazz set for a rainy evening 🌧️",
+        ],
+      });
+    }
+
     try {
       const { weekday, weatherCondition, temperature, stationName, stationMood } = req.body || {};
 
@@ -848,6 +904,12 @@ Output strictly valid JSON:
   }
 
   app.post("/api/chatroom/generate", async (req, res) => {
+    if (DEMO_MODE) {
+      const fallbackMsgs = getFallbackMessages(Number(req.body?.stationIdx) || 0);
+      const count = Math.max(1, Math.min(Number(req.body?.messageCount) || 2, fallbackMsgs.length));
+      return res.json({ demo: true, messages: fallbackMsgs.slice(0, count) });
+    }
+
     try {
       const {
         frequency,
@@ -955,12 +1017,12 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
     const qqCookie = getActiveQQCookie();
     const hasNetease = !!(neteaseCookie && neteaseCookie.includes("MUSIC_U"));
     const hasQQ = !!(qqCookie && /uin=|qqmusic_key=/.test(qqCookie));
-    res.json({ hasCookie: hasNetease || hasQQ, hasNetease, hasQQ });
+    res.json({ hasCookie: hasNetease || hasQQ, hasNetease, hasQQ, demoMode: DEMO_MODE });
   });
 
   // Health check endpoint for cloud platform probes
   app.get("/health", (_req, res) => {
-    res.json({ status: "ok", uptime: process.uptime() });
+    res.json({ status: "ok", uptime: process.uptime(), demoMode: DEMO_MODE });
   });
 
   // Serve QR login page (regenerate fresh QR on each load)
@@ -1152,18 +1214,21 @@ IMPORTANT: "sender" must be the human-readable display name, NOT the id.`;
       const result = await checkQQLoginQr({ ptqrtoken, qrsig });
       const body = result.body as any;
       const isOk = body.isOk === true;
+      // The SDK returns the assembled cookie string inside `session.cookie`:
+      //   body.session = { loginUin, uin, cookie, cookieList, cookieObject }
+      const cookie = body.session?.cookie || body.cookie || "";
 
-      if (isOk && body.cookie) {
+      if (isOk && cookie) {
         const DATA_DIR = path.join(process.cwd(), "data", "qq");
         const LOCAL_CONFIG = path.join(DATA_DIR, "local.config.json");
         fs.mkdirSync(DATA_DIR, { recursive: true });
         let prev = {};
         try { prev = JSON.parse(fs.readFileSync(LOCAL_CONFIG, "utf8")); } catch (_) {}
-        fs.writeFileSync(LOCAL_CONFIG, JSON.stringify({ ...prev, cookie: body.cookie, source: "qr-login", updatedAt: new Date().toISOString() }, null, 2));
-        setActiveQQCookie(body.cookie);
+        fs.writeFileSync(LOCAL_CONFIG, JSON.stringify({ ...prev, cookie, source: "qr-login", updatedAt: new Date().toISOString() }, null, 2));
+        setActiveQQCookie(cookie);
       }
 
-      res.json({ isOk, message: body.message || "", cookie: body.cookie || "" });
+      res.json({ isOk, message: body.message || "", cookie });
     } catch (err: any) {
       res.status(500).json({ error: err.message });
     }

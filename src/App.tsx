@@ -71,17 +71,20 @@ export default function App() {
     qq: { loggedIn: false, nickname: "", avatar: "", isVip: false },
   });
   const [loginChecked, setLoginChecked] = useState(false);
+  const [demoMode, setDemoMode] = useState(false);
 
   // Check cookie status on mount
   useEffect(() => {
     fetch("/check-cookie")
       .then((r) => r.json())
       .then((data) => {
+        setDemoMode(!!data.demoMode);
         setLoginState((prev) => ({
           netease: { ...prev.netease, loggedIn: !!data.hasNetease, nickname: data.hasNetease ? "网易云用户" : "" },
           qq: { ...prev.qq, loggedIn: !!data.hasQQ, nickname: data.hasQQ ? "QQ音乐用户" : "" },
         }));
         setLoginChecked(true);
+        if (data.demoMode) setView("tuner");
       })
       .catch(() => setLoginChecked(true));
   }, []);
@@ -954,6 +957,11 @@ export default function App() {
   // ── Main Tuner View ─────────────────────────────────────────────────
   return (
     <div id="application-root" className="min-h-screen bg-[#0A0A0A] text-[#F5F5F0] select-none overflow-x-hidden relative font-sans">
+      {demoMode && (
+        <div className="relative z-30 w-full bg-[#1a0f08] border-b border-[#FF4D00]/25 px-4 py-2 text-center text-[10px] font-mono tracking-wide text-[#FFB08A]">
+          DEMO SIGNAL · AI responses are simulated for portfolio review · Music playback depends on available public sources
+        </div>
+      )}
       {/* Background patterns */}
       <div className="fixed inset-0 pointer-events-none opacity-35 editorial-glow-radial" />
       <div className="fixed inset-0 pointer-events-none opacity-30 editorial-grid" />
